@@ -6,6 +6,8 @@
 
 **Architecture:** A `tauri.macos.conf.json` adds the macOS bundle targets. A macOS-only Rust module builds the menu and turns each custom item into a `menu-command` event (or, for Quit, a request to close the main window), so all logic stays in the frontend's `App.run` and its existing window-close flow. A `RunEvent::ExitRequested` guard routes Dock/logout quits through the same close flow.
 
+> **Superseded later:** the `ExitRequested` guard (Task 3, step 4) was replaced by an `applicationShouldTerminate:` hook in `src-tauri/src/quit.rs` (commit `d6acbb8`), which waits only while tabs are unsaved. See CLAUDE.md, Platforms.
+
 **Tech Stack:** Tauri 2.12 (menu API in `tauri::menu`), Rust, TypeScript, CodeMirror 6 (`@codemirror/commands` `undo`/`redo`), Vitest.
 
 **Spec:** `docs/superpowers/specs/2026-11-22-macos-build-design.md`

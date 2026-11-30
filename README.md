@@ -24,7 +24,7 @@ be neither:
 
 ## What it looks like
 
-lookdown will edit in a *live preview* style, the way Obsidian does: the file
+lookdown edits in a *live preview* style, the way Obsidian does: the file
 stays plain Markdown, but headings, emphasis, links, lists, tables and images
 are rendered in place, and the Markdown syntax appears only on the line you are
 editing.
@@ -163,7 +163,7 @@ Rust from `mise.toml`.
 
 ### Commands
 
-```powershell
+```sh
 pnpm install          # install frontend dependencies
 pnpm tauri dev        # run with hot reload
 pnpm tauri build      # release build + installers
@@ -197,7 +197,7 @@ its `icon.icns` into `src-tauri/icons/`.
 
 ### Releasing
 
-```powershell
+```sh
 pnpm release 0.2.0    # bumps package.json, Cargo.toml and Cargo.lock, commits, tags v0.2.0
 pnpm tauri build
 ```

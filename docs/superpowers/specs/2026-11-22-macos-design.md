@@ -1,13 +1,10 @@
 # macOS build and native menu: design
 
-Status: **draft, not approved** (2026-11-22). Written on Windows as a
-handover for the session that continues on a Mac. Size: project. Roadmap
-step 5 ("macOS build, with a native menu bar"). Builds on steps 1–4.
-
-**For the session picking this up:** settle the open questions at the end
-with the user first (brainstorming), update this document, get it
-approved, then write the plan. Everything under "Decided" was already
-decided in earlier steps or by the user; don't reopen it.
+Status: **superseded, never approved.** This was a draft handover written on
+Windows (2026-11-22) for the session that continued on a Mac. That session
+wrote and shipped `2026-11-22-macos-build-design.md` and
+`../plans/2026-11-22-macos-build.md` instead. Kept for history only: do not
+act on it or its open questions.
 
 ## Intent
 
