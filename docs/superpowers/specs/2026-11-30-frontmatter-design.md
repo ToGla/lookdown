@@ -99,6 +99,13 @@ stays plain typing.
   would leave the cursor only at the end of the hidden closing line, where the
   first keystroke would break the fence. Such a file has nothing else to show
   anyway. *(Builder-check answer; my call.)*
+- **A user edit that would touch the hidden block is dropped as a whole**, not
+  just its hidden part: keeping half of a compound edit (Alt-Up, drag and
+  drop) would add bytes the user never typed. Reloads, undo/redo and the
+  toggle itself may still change it. *(Final review.)*
+- **A block shown only because no line break follows it stays shown** when the
+  user types after it (for example presses Enter at the end of the file).
+  *(Final review.)*
 - A file reloaded from disk keeps its tab's visibility. Undo or a reload that
   changes the frontmatter is fine: the field recomputes the block.
 - **A block the user types into existence becomes visible.** If a user edit
@@ -132,7 +139,7 @@ stays plain typing.
   for free.
 - **Toggle on, frontmatter exists:** show it and scroll it into view. The
   cursor stays where it is.
-- **Toggle on, no frontmatter:** insert `---\n\n---\n` at the start of the
+- **No frontmatter (also when shown but its closing fence was deleted):** insert `---\n\n---\n` at the start of the
   document in one undoable transaction, put the cursor on the empty middle line
   and show it. The tab remembers that the toggle inserted this block. Saving
   writes the file's usual line ending, as for any typed line break.

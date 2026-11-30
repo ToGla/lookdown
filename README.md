@@ -113,7 +113,7 @@ On macOS, double-click the file in Finder or run `open -a lookdown notes.md`.
   opens. `Ctrl+Shift+M` (`Cmd+Shift+M`) shows it for the current tab as a list
   of keys and values; the line you are editing shows the raw YAML. In a file
   without frontmatter it adds an empty block to fill in, which disappears again
-  if you hide it while it is still empty.
+  if you hide it while it is still empty and unsaved.
 - Closing a tab with unsaved changes asks Save, Don't save or Cancel. Closing
   the window asks once, listing every unsaved tab.
 - If a file changes on disk, a tab without unsaved changes reloads silently.

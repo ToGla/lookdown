@@ -28,6 +28,8 @@
 - Switching tabs keeps each tab's own visibility (Task 5 test `visibility is per tab`).
 - Undo right after toggle-on removes the block and hides again, tab clean (Task 2 test `undo of the insert hides again`).
 
+> **After the final review:** the change filter now drops a user transaction that touches `[0, end)` as a whole instead of returning `[0, end]` as suppressed ranges (Task 3). Also added: a block shown for lack of a trailing line break stays shown when the user types after it, and the toggle starts a block whenever none exists, even while shown (Task 2). Key cells span the key plus its hidden `: `, and continuation lines use a CSS `::before` cell instead of empty-cell widgets (Task 4). The spec records the current behaviour.
+
 ---
 
 ### Task 1: Recognise frontmatter

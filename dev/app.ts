@@ -1,7 +1,8 @@
 // Browser harness for the whole app shell: startApp over an in-memory fake host.
 //
 // Open /dev/app.html (Vite dev server). Startup paths come from `?open=a,b`
-// (default /dev/sample.md; `?open=` for the empty window). The page exposes
+// (default /dev/sample.md; `?open=` for the empty window; /dev/frontmatter.md has
+// frontmatter, toggled with Mod-Shift-m). The page exposes
 // `window.__devHost` to drive it from the console or a test browser:
 //   __devHost.files()                 list fake files
 //   __devHost.read(path)              a fake file's text

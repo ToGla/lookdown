@@ -33,10 +33,10 @@ Open a file in dev with `pnpm tauri dev -- -- <absolute path>` (cargo runs in `s
   - `src/file/codec.ts`: bytes ↔ text (UTF-8 only, BOM remembered)
   - `src/file/lines.ts`: raw ↔ normalized line endings; `rebuild()` turns CodeMirror changes back into raw text, copying untouched stretches verbatim
   - `src/editor.ts`: CodeMirror setup (one `EditorView`, one `EditorState` per tab)
-  - `src/preview/`: live preview. `index.ts` (`livePreview`) and `plugin.ts` (the `ViewPlugin`); `decorations.ts` walks the Lezer tree with handlers from `blocks.ts`, `inline.ts`, `tables.ts`; `reveal.ts` decides which lines show raw syntax; `table-model.ts` / `table-edit.ts` / `table-keys.ts` / `table-menu.ts` are pure table logic; `images.ts` / `image-loader.ts` / `image-path.ts` render images (a `StateField`, since block widgets need one)
+  - `src/preview/`: live preview. `index.ts` (`livePreview`) and `plugin.ts` (the `ViewPlugin`); `decorations.ts` walks the Lezer tree with handlers from `blocks.ts`, `inline.ts`, `tables.ts`; `reveal.ts` decides which lines show raw syntax; `table-model.ts` / `table-edit.ts` / `table-keys.ts` / `table-menu.ts` are pure table logic; `images.ts` / `image-loader.ts` / `image-path.ts` render images (a `StateField`, since block widgets need one); `markdown.ts` builds the parser with the frontmatter extension. Frontmatter: `frontmatter.ts` (parser extension, `findFrontmatter`), `frontmatter-state.ts` (per-tab visibility field, toggle, undo via `invertedEffects`), `frontmatter-hide.ts` (hidden block, selection and change filters), `frontmatter-rows.ts` (key/value rows when shown)
   - `src/tabs/`: pure tab logic: `workspace.ts` (tab list), `disk.ts` (stamp comparison), `closing.ts` (close prompts), `paths.ts`
   - `src/ui/`: plain-DOM tab bar, disk bar and empty page
-- `dev/`: browser harness (see Verifying), with `sample.md` and images
+- `dev/`: browser harness (see Verifying), with `sample.md` (tables, images), `frontmatter.md` and images
 - `scripts/`: `pnpm release` (`release-lib.mjs` holds the tested pure parts)
 - `src-tauri/`: Rust shell (`src/lib.rs` holds `run()` and the config tests, `src/files.rs` the file commands and path queue, `src/menu.rs` and `src/quit.rs` macOS only, `tauri.conf.json` + `tauri.macos.conf.json`, `capabilities/`, `icons/`)
 - `tests/fixtures/`: byte-exact test files (see Hard constraints)
@@ -44,7 +44,7 @@ Open a file in dev with `pnpm tauri dev -- -- <absolute path>` (cargo runs in `s
 
 ## Verifying
 
-- **Browser harness, no Tauri needed.** With Vite running (`pnpm dev`, or the `vite` entry in `.claude/launch.json`), open `/dev/app.html` for the whole app over `FakeHost`, or `/dev/preview.html` for just the editor on `dev/sample.md`. `/dev/app.html?open=a,b` sets the startup files (`?open=` gives the empty window); `window.__devHost` drives it (`files()`, `read`, `edit`, `remove`, `focus`, `queue`, `drop`, `requestClose`, `failWrites`; the header of `dev/app.ts` lists them). This runs in Chromium only; WebKit still needs the real app on a Mac.
+- **Browser harness, no Tauri needed.** With Vite running (`pnpm dev`, or the `vite` entry in `.claude/launch.json`), open `/dev/app.html` for the whole app over `FakeHost`, or `/dev/preview.html` for just the editor on `dev/sample.md`. `/dev/app.html?open=a,b` sets the startup files (`?open=` gives the empty window, `?open=/dev/frontmatter.md` a file with frontmatter); `window.__devHost` drives it (`files()`, `read`, `edit`, `remove`, `focus`, `queue`, `drop`, `requestClose`, `failWrites`; the header of `dev/app.ts` lists them). This runs in Chromium only; WebKit still needs the real app on a Mac.
 - **Shell logic** is unit-tested through `App` with `FakeHost` and a stub view (`src/app.test.ts`); add new OS needs to `Host`, `tauriHost()` and `FakeHost` together.
 - **Rust tests pin the config:** identifier, version sync with `package.json`, release profile, CSP, capabilities, opener URL scopes, bundle targets and file associations are asserted in `src-tauri/src/lib.rs`. Changing `tauri.conf.json`, `tauri.macos.conf.json` or `capabilities/` means updating those tests.
 
@@ -72,7 +72,7 @@ The project uses the [superpowers](https://github.com/obra/superpowers) plugin, 
 - **External changes:** an open file changed on disk reloads silently if its tab is clean; otherwise warn and let the user choose.
 - **Markdown flavor:** CommonMark + GFM (tables, task lists, strikethrough, autolinks). No math or Mermaid in v1.
 - **Images:** local relative image paths render inline, resolved against the file's directory.
-- **Frontmatter:** a leading `---` YAML block is hidden by default; `Mod-Shift-m` toggles it per tab, shown as key/value rows over the raw text. Toggling on in a file without one inserts an empty block (a real edit), removed again if hidden while still empty.
+- **Frontmatter:** a leading `---` YAML block (closed by `---` or `...`) is hidden by default; `Mod-Shift-m` toggles it per tab, shown as key/value rows over the raw text. While hidden, the cursor stays below it and a user edit that would touch it is dropped as a whole. Toggling on in a file without one inserts an empty block (a real edit), removed again if hidden while still empty and unsaved.
 
 ## Platforms
 
