@@ -316,9 +316,6 @@ body {
 }
 /* Frontmatter: a framed property list above the document. Rows use the grid-table technique:
    consecutive rows form one anonymous table, so the key column fits the longest key. */
-#app .cm-line.cm-ld-fm {
-  background: color-mix(in srgb, currentColor 4%, transparent);
-}
 #app .cm-line.cm-ld-fm-row {
   display: table-row;
 }

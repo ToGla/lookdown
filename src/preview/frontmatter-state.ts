@@ -82,6 +82,11 @@ export function toggleFrontmatter(state: EditorState): TransactionSpec {
   return { effects: setFrontmatter.of({ ...value, visible: false }), annotations: noHistory };
 }
 
+/** Shows frontmatter without an edit or undo step (a reloaded tab keeps its visibility). */
+export function showFrontmatter(): TransactionSpec {
+  return { effects: setFrontmatter.of({ visible: true, inserted: false }), annotations: noHistory };
+}
+
 /** After a save the inserted block is part of the file: toggling off only hides it. */
 export function frontmatterSaved(state: EditorState): TransactionSpec | null {
   const value = state.field(frontmatterView, false);

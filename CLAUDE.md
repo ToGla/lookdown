@@ -55,6 +55,7 @@ The project uses the [superpowers](https://github.com/obra/superpowers) plugin, 
 - **External changes:** a watched file changed on disk reloads silently if its tab is clean; otherwise warn and let the user choose.
 - **Markdown flavor:** CommonMark + GFM (tables, task lists, strikethrough, autolinks). No math or Mermaid in v1.
 - **Images:** local relative image paths render inline, resolved against the file's directory.
+- **Frontmatter:** a leading `---` YAML block is hidden by default; `Mod-Shift-m` toggles it per tab, shown as key/value rows over the raw text. Toggling on in a file without one inserts an empty block (a real edit), removed again if hidden while still empty.
 
 ## Platforms
 

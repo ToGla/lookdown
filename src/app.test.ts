@@ -4,6 +4,7 @@ import { redo, undo } from "@codemirror/commands";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { App, type AppModel, type AppUi, type ViewPort, isCommand, isReloadKey, keyCommand } from "./app";
+import { frontmatterShown } from "./preview/frontmatter-state";
 import { previewConfig } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { FakeHost } from "./test-host";
@@ -535,6 +536,87 @@ describe("insert table", () => {
   });
 });
 
+describe("frontmatter", () => {
+  const FM = "---\nk: v\n---\nbody\n";
+  const shown = () => frontmatterShown(ui.view.state);
+  beforeEach(() => {
+    host.setFile("/docs/fm.md", FM);
+    host.setFile("/docs/crlf.md", "x\r\ny\r\n");
+  });
+
+  test("toggles the shown tab", async () => {
+    await app.openPaths(["/docs/a.md"]);
+    const focused = ui.view.focused;
+    await app.run("frontmatter");
+    expect(ui.view.state.doc.toString()).toBe("---\n\n---\nalpha\n");
+    expect(app.active?.doc.isDirty()).toBe(true);
+    expect(ui.view.focused).toBeGreaterThan(focused);
+    await app.run("frontmatter");
+    expect(ui.view.state.doc.toString()).toBe("alpha\n");
+    expect(app.active?.doc.isDirty()).toBe(false);
+  });
+
+  test("peeking at a CRLF file leaves it clean", async () => {
+    await app.openPaths(["/docs/crlf.md"]);
+    await app.run("frontmatter");
+    await app.run("frontmatter");
+    expect(app.active?.doc.isDirty()).toBe(false);
+    await app.run("save");
+    expect(host.text("/docs/crlf.md")).toBe("x\r\ny\r\n");
+  });
+
+  test("visibility is per tab", async () => {
+    await app.openPaths(["/docs/fm.md", "/docs/a.md"]);
+    app.select(app.tabs[0].id);
+    expect(shown()).toBe(false);
+    await app.run("frontmatter");
+    expect(shown()).toBe(true);
+    expect(ui.view.state.doc.toString()).toBe(FM);
+    app.select(app.tabs[1].id);
+    expect(shown()).toBe(false);
+    app.select(app.tabs[0].id);
+    expect(shown()).toBe(true);
+  });
+
+  test("saving keeps the inserted block", async () => {
+    await app.openPaths(["/docs/a.md"]);
+    await app.run("frontmatter");
+    await app.run("save");
+    expect(host.text("/docs/a.md")).toBe("---\n\n---\nalpha\n");
+    await app.run("frontmatter");
+    expect(ui.view.state.doc.toString()).toBe("---\n\n---\nalpha\n");
+    expect(shown()).toBe(false);
+  });
+
+  test("reload keeps visibility", async () => {
+    await app.openPaths(["/docs/fm.md"]);
+    await app.run("frontmatter");
+    host.setFile("/docs/fm.md", "---\nk: w\n---\nbody\n");
+    await app.checkDisk();
+    expect(ui.view.state.doc.toString()).toBe("---\nk: w\n---\nbody\n");
+    expect(shown()).toBe(true);
+
+    ui.view.dispatch({ changes: { from: ui.view.state.doc.length, insert: "X" }, userEvent: "input" });
+    host.setFile("/docs/fm.md", "---\nk: z\n---\nbody\n");
+    await app.checkDisk();
+    await app.barAction("reload");
+    expect(ui.view.state.doc.toString()).toBe("---\nk: z\n---\nbody\n");
+    expect(shown()).toBe(true);
+  });
+
+  test("the macOS menu runs it", async () => {
+    await app.start();
+    await app.openPaths(["/docs/a.md"]);
+    host.menu("frontmatter");
+    await vi.waitFor(() => expect(ui.view.state.doc.toString()).toBe("---\n\n---\nalpha\n"));
+  });
+
+  test("frontmatter without a tab does nothing", async () => {
+    await app.run("frontmatter");
+    expect(ui.views).toHaveLength(0);
+  });
+});
+
 describe("keyCommand", () => {
   const key = (k: string, mods: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) => ({
     key: k,
@@ -565,6 +647,14 @@ describe("keyCommand", () => {
     expect(keyCommand(key("t", { metaKey: true, shiftKey: true }), true)).toBe("table");
     expect(keyCommand(key("t", { ctrlKey: true }), false)).toBeNull();
     expect(keyCommand(key("t", { ctrlKey: true, shiftKey: true }), true)).toBeNull();
+  });
+
+  test("Mod-Shift-m toggles frontmatter", () => {
+    expect(keyCommand(key("M", { ctrlKey: true, shiftKey: true }), false)).toBe("frontmatter");
+    expect(keyCommand(key("m", { ctrlKey: true, shiftKey: true }), false)).toBe("frontmatter");
+    expect(keyCommand(key("m", { metaKey: true, shiftKey: true }), true)).toBe("frontmatter");
+    expect(keyCommand(key("m", { ctrlKey: true }), false)).toBeNull();
+    expect(keyCommand(key("m", { metaKey: true }), true)).toBeNull();
   });
 
   test("Mod-s saves", () => {
