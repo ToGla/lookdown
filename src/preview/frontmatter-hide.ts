@@ -43,8 +43,14 @@ const protectHidden = EditorState.changeFilter.of((tr) => {
   if (tr.isUserEvent("undo") || tr.isUserEvent("redo")) return true;
   if (tr.effects.some((e) => e.is(setFrontmatter))) return true;
   const end = hiddenFrontmatterEnd(tr.startState);
-  // Suppressing [0, end] still lets an insertion exactly at `end` through.
-  return end === null ? true : [0, end];
+  if (end === null) return true;
+  // Drop the whole transaction, not just its hidden part: keeping half of a
+  // compound edit (Alt-Up, drag and drop) would add bytes the user never typed.
+  let touches = false;
+  tr.changes.iterChangedRanges((from) => {
+    if (from < end) touches = true;
+  });
+  return !touches;
 });
 
 export function frontmatterExtensions(): Extension {

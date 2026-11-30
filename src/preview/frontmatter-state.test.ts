@@ -74,6 +74,13 @@ describe("toggleFrontmatter", () => {
     expect(view(off).visible).toBe(false);
   });
 
+  it("toggle inserts a block when shown but the block is gone", () => {
+    const s0 = state("x\n");
+    const s = apply(s0, { effects: setFrontmatter.of({ visible: true, inserted: false }) });
+    expect(toggle(s).doc.toString()).toBe("---\n\n---\nx\n");
+    expect(view(toggle(s)).visible).toBe(true);
+  });
+
   it("undo of the insert hides again", () => {
     const s = undone(toggle(state("x\n")));
     expect(s.doc.toString()).toBe("x\n");
@@ -94,6 +101,12 @@ describe("edits", () => {
     expect(view(typed).visible).toBe(true);
     const reloaded = apply(s0, { changes: { from: s0.doc.length, insert: "---\n" } });
     expect(view(reloaded).visible).toBe(false);
+  });
+
+  it("a block shown for lack of a line break stays shown when the user adds one", () => {
+    const s0 = state("---\nk: v\n---");
+    const typed = apply(s0, { changes: { from: s0.doc.length, insert: "\n" }, userEvent: "input" });
+    expect(frontmatterShown(typed)).toBe(true);
   });
 
   it("saving clears inserted", () => {

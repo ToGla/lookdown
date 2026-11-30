@@ -1,3 +1,4 @@
+import { moveLineUp } from "@codemirror/commands";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { frontmatterExtensions, hiddenFrontmatter, hiddenFrontmatterEnd } from "./frontmatter-hide";
@@ -43,9 +44,20 @@ describe("hidden frontmatter", () => {
   it("backspace below hidden frontmatter changes nothing", () => {
     const s = state();
     expect(apply(s, { changes: { from: 12, to: 13 }, userEvent: "delete.backward" }).doc.toString()).toBe(D);
-    expect(apply(s, { changes: { from: 0, to: D.length }, userEvent: "delete" }).doc.toString()).toBe(
-      "---\nk: v\n---\n",
-    );
+    expect(apply(s, { changes: { from: 0, to: D.length }, userEvent: "delete" }).doc.toString()).toBe(D);
+  });
+
+  it("an edit reaching into the hidden block is dropped whole", () => {
+    const doc = "---\nk: v\n---\nbody\nmore\n"; // body 13-17, more 18-22
+    const s = state(doc);
+    let moved = s;
+    moveLineUp({ state: apply(s, { selection: { anchor: 13 } }), dispatch: (tr) => (moved = tr.state) });
+    expect(moved.doc.toString()).toBe(doc);
+    const drop = (at: number) =>
+      apply(s, { changes: [{ from: at, insert: "more" }, { from: 18, to: 22 }], userEvent: "input.drop" });
+    expect(drop(0).doc.toString()).toBe(doc);
+    expect(drop(12).doc.toString()).toBe(doc);
+    expect(apply(s, { changes: { from: 0, insert: "x" }, userEvent: "input.paste" }).doc.toString()).toBe(doc);
   });
 
   it("reloads and toggles may change it", () => {

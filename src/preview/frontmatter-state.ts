@@ -32,13 +32,13 @@ export const frontmatterView = StateField.define<FrontmatterView>({
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setFrontmatter)) return e.value;
     if (!tr.docChanged) return value;
+    const userEdit = tr.annotation(Transaction.userEvent) !== undefined;
+    // A block shown because nothing follows it (`end === to`) stays shown when the
+    // user types after it, instead of hiding under the cursor.
+    const before = findFrontmatter(tr.startState.doc);
+    if (!value.visible && userEdit && before && before.end === before.to) return { ...value, visible: true };
     // A block the user types into existence shows, so it doesn't vanish under the cursor.
-    if (
-      !value.visible &&
-      tr.annotation(Transaction.userEvent) !== undefined &&
-      !findFrontmatter(tr.startState.doc) &&
-      findFrontmatter(tr.newDoc)
-    ) {
+    if (!value.visible && userEdit && !before && findFrontmatter(tr.newDoc)) {
       return { visible: true, inserted: false };
     }
     if (value.inserted && !findFrontmatter(tr.newDoc)) return { ...value, inserted: false };
@@ -60,23 +60,24 @@ const ownStep = isolateHistory.of("full");
 export function toggleFrontmatter(state: EditorState): TransactionSpec {
   const value = state.field(frontmatterView);
   const block = findFrontmatter(state.doc);
+  // No block (also when shown but its fence was deleted): start one.
+  if (!block) {
+    return {
+      changes: { from: 0, insert: EMPTY_BLOCK },
+      selection: { anchor: 4 },
+      effects: setFrontmatter.of({ visible: true, inserted: true }),
+      scrollIntoView: true,
+      userEvent: "input",
+      annotations: ownStep,
+    };
+  }
   if (!value.visible) {
-    if (!block) {
-      return {
-        changes: { from: 0, insert: EMPTY_BLOCK },
-        selection: { anchor: 4 },
-        effects: setFrontmatter.of({ visible: true, inserted: true }),
-        scrollIntoView: true,
-        userEvent: "input",
-        annotations: ownStep,
-      };
-    }
     return {
       effects: [setFrontmatter.of({ ...value, visible: true }), EditorView.scrollIntoView(0, { y: "start" })],
       annotations: noHistory,
     };
   }
-  if (value.inserted && block && isBlankContent(state.doc, block)) {
+  if (value.inserted && isBlankContent(state.doc, block)) {
     return { changes: { from: 0, to: block.end }, effects: setFrontmatter.of(HIDDEN), userEvent: "delete", annotations: ownStep };
   }
   return { effects: setFrontmatter.of({ ...value, visible: false }), annotations: noHistory };
