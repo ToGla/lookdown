@@ -11,6 +11,13 @@ const opts = {
   imageIO: {} as never,
 };
 
+describe("createTabState", () => {
+  test("a new tab starts below hidden frontmatter", () => {
+    expect(createTabState("---\nk: v\n---\nbody\n", opts).selection.main.head).toBe(13);
+    expect(createTabState("body\n", opts).selection.main.head).toBe(0);
+  });
+});
+
 describe("reloadTransaction", () => {
   test("keeps the cursor at the end and is not undoable", () => {
     let state = createTabState("a\nb\nc", opts);
