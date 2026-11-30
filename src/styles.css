@@ -314,6 +314,41 @@ body {
 .cm-ld-align-right {
   text-align: right;
 }
+/* Frontmatter: a framed property list above the document. Rows use the grid-table technique:
+   consecutive rows form one anonymous table, so the key column fits the longest key. */
+#app .cm-line.cm-ld-fm {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+#app .cm-line.cm-ld-fm-row {
+  display: table-row;
+}
+#app .cm-line.cm-ld-fm-row > img.cm-widgetBuffer,
+#app .cm-line.cm-ld-fm-row > br {
+  display: none;
+}
+#app .cm-line.cm-ld-fm-cont::before {
+  content: "";
+  display: table-cell;
+}
+.cm-ld-fm-key,
+.cm-ld-fm-value {
+  display: table-cell;
+  padding: 0.1em 0.6em;
+  vertical-align: top;
+}
+.cm-ld-fm-key {
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  white-space: nowrap;
+}
+.cm-ld-fm-value {
+  overflow-wrap: anywhere;
+}
+/* Zero-height fence lines: their top borders frame the rows above and below. */
+#app .cm-line.cm-ld-fm-fence {
+  font-size: 0;
+  line-height: 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
 .cm-ld-menu {
   position: fixed;
   z-index: 1000;

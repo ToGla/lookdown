@@ -3,6 +3,7 @@ import type { EditorState, Range as CmRange } from "@codemirror/state";
 import type { SyntaxNodeRef } from "@lezer/common";
 import { Decoration, type DecorationSet, type WidgetType } from "@codemirror/view";
 import { blockHandlers } from "./blocks";
+import { frontmatterHandlers } from "./frontmatter-rows";
 import { inlineHandlers } from "./inline";
 import { tableHandlers } from "./tables";
 import { isRevealed, revealedRanges } from "./reveal";
@@ -23,7 +24,7 @@ export type Emit = {
 
 export type Handler = (node: SyntaxNodeRef, state: EditorState, emit: Emit) => boolean | void;
 
-const handlers: Record<string, Handler> = { ...inlineHandlers, ...blockHandlers, ...tableHandlers };
+const handlers: Record<string, Handler> = { ...inlineHandlers, ...blockHandlers, ...tableHandlers, ...frontmatterHandlers };
 
 // Splits [from, to) into per-line pieces; line breaks are never covered.
 function lineSegments(state: EditorState, from: number, to: number): [number, number][] {
