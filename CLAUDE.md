@@ -33,7 +33,7 @@ Open a file in dev with `pnpm tauri dev -- -- <absolute path>` (cargo runs in `s
 
 ## Workflow
 
-The project uses the [superpowers](https://github.com/obra/superpowers) plugin, enabled in `.claude/settings.json` (marketplace `obra/superpowers-marketplace`). Follow its skills: brainstorming → writing-plans → executing-plans / subagent-driven-development, with test-driven-development and requesting-code-review along the way.
+The project uses the [superpowers](https://github.com/obra/superpowers) plugin, enabled in `.claude/settings.json` (official marketplace `claude-plugins-official`). Follow its skills: brainstorming → writing-plans → executing-plans / subagent-driven-development, with test-driven-development and requesting-code-review along the way.
 
 ## Decided architecture
 
