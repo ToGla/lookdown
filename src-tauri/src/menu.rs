@@ -2,8 +2,17 @@
 //! window for Quit); all behaviour lives in the frontend.
 
 /// Item ids are the frontend's command names (`Command` in `src/app.ts`).
-const COMMANDS: [&str; 9] = [
-    "new", "open", "save", "close", "undo", "redo", "table", "next", "previous",
+const COMMANDS: [&str; 10] = [
+    "new",
+    "open",
+    "save",
+    "close",
+    "undo",
+    "redo",
+    "table",
+    "frontmatter",
+    "next",
+    "previous",
 ];
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -99,6 +108,16 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
             &PredefinedMenuItem::select_all(app, None)?,
         ],
     )?;
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[&item(
+            "frontmatter",
+            "Toggle Frontmatter",
+            "CmdOrCtrl+Shift+M",
+        )?],
+    )?;
     let window = Submenu::with_items(
         app,
         "Window",
@@ -111,7 +130,7 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
             &item("previous", "Previous Tab", "Ctrl+Shift+Tab")?,
         ],
     )?;
-    Menu::with_items(app, &[&app_menu, &file, &edit, &window])
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
 }
 
 #[cfg(test)]
@@ -121,7 +140,16 @@ mod tests {
     #[test]
     fn commands_map_to_events() {
         for id in [
-            "new", "open", "save", "close", "undo", "redo", "table", "next", "previous",
+            "new",
+            "open",
+            "save",
+            "close",
+            "undo",
+            "redo",
+            "table",
+            "frontmatter",
+            "next",
+            "previous",
         ] {
             assert!(
                 matches!(action_for(id), Some(MenuAction::Emit(c)) if c == id),

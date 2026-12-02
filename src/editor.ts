@@ -5,7 +5,7 @@ import { EditorState, Transaction, type TransactionSpec } from "@codemirror/stat
 import { EditorView, type ViewUpdate, drawSelection, keymap } from "@codemirror/view";
 
 import { reloadAnnotation } from "./document";
-import { type ImageIO, livePreview, markdownSupport } from "./preview";
+import { type ImageIO, hiddenFrontmatterEnd, livePreview, markdownSupport } from "./preview";
 
 export interface TabStateOptions {
   onUpdate(u: ViewUpdate): void;
@@ -22,7 +22,7 @@ export type EditorOptions = TabStateOptions;
 /** A fresh editor state (empty history) for one tab's text. */
 export function createTabState(text: string, opts: TabStateOptions): EditorState {
   const { onUpdate, onSave, openUrl, docPath, imageIO } = opts;
-  return EditorState.create({
+  const state = EditorState.create({
     doc: text,
     extensions: [
       history(),
@@ -49,6 +49,10 @@ export function createTabState(text: string, opts: TabStateOptions): EditorState
       EditorView.updateListener.of((u) => onUpdate(u)),
     ],
   });
+  // The cursor starts on the first visible line, below hidden frontmatter.
+  const end = hiddenFrontmatterEnd(state);
+  if (end === null || state.selection.main.head >= end) return state;
+  return state.update({ selection: { anchor: end }, annotations: Transaction.addToHistory.of(false) }).state;
 }
 
 export function createView(parent: HTMLElement, state: EditorState): EditorView {

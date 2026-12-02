@@ -10,6 +10,7 @@ import { closeMenu } from "./popup-menu";
 import { tableMenu } from "./table-menu";
 import { webImageMenu } from "./web-image-menu";
 import { toggleTask } from "./tasks";
+import { frontmatterView } from "./frontmatter-state";
 
 const MODIFIER_KEYS = new Set(["Control", "Meta", "Shift", "Alt"]);
 
@@ -35,7 +36,8 @@ const livePlugin = ViewPlugin.fromClass(
         u.viewportChanged ||
         syntaxTree(u.startState) !== syntaxTree(u.state) ||
         u.startState.field(revealEnabled) !== u.state.field(revealEnabled) ||
-        u.startState.field(rawTable) !== u.state.field(rawTable)
+        u.startState.field(rawTable) !== u.state.field(rawTable) ||
+        u.startState.field(frontmatterView, false) !== u.state.field(frontmatterView, false)
       ) {
         this.decorations = this.build(u.view);
         this.atomic = atomicOnly(this.decorations);

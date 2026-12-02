@@ -8,6 +8,7 @@ import type { EditorState, StateEffect, TransactionSpec } from "@codemirror/stat
 
 import { OpenDocument } from "./document";
 import { createTabState, createView, reloadTransaction } from "./editor";
+import { frontmatterSaved, frontmatterShown, showFrontmatter, toggleFrontmatter } from "./preview/frontmatter-state";
 import { previewConfig, retryImages } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { insertTable } from "./preview/table-edit";
@@ -86,7 +87,7 @@ export interface AppUi {
   setUnsaved(unsaved: boolean): void;
 }
 
-const COMMANDS = ["new", "open", "close", "next", "previous", "save", "undo", "redo", "table"] as const;
+const COMMANDS = ["new", "open", "close", "next", "previous", "save", "undo", "redo", "table", "frontmatter"] as const;
 
 /** Frontend commands, run by window-level keys and the macOS menu bar. */
 export type Command = (typeof COMMANDS)[number];
@@ -103,7 +104,7 @@ export interface KeyLike {
   altKey: boolean;
 }
 
-/** Window-level keys: `Mod-n`, `Mod-o`, `Mod-w`, `Mod-s`, `Mod-Shift-t`, `Ctrl+(Shift+)Tab`, `Ctrl+PageDown/PageUp`. */
+/** Window-level keys: `Mod-n`, `Mod-o`, `Mod-w`, `Mod-s`, `Mod-Shift-t`, `Mod-Shift-m`, `Ctrl+(Shift+)Tab`, `Ctrl+PageDown/PageUp`. */
 export function keyCommand(e: KeyLike, isMac: boolean): Command | null {
   if (e.altKey) return null;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
@@ -115,6 +116,7 @@ export function keyCommand(e: KeyLike, isMac: boolean): Command | null {
     if (key === "s") return "save";
   }
   if (mod && e.shiftKey && e.key.toLowerCase() === "t") return "table";
+  if (mod && e.shiftKey && e.key.toLowerCase() === "m") return "frontmatter";
   if (e.ctrlKey && !e.metaKey) {
     if (e.key === "Tab") return e.shiftKey ? "previous" : "next";
     if (!e.shiftKey && e.key === "PageDown") return "next";
@@ -262,6 +264,13 @@ export class App {
         view.focus();
         return;
       }
+      case "frontmatter": {
+        const view = this.shown ? this.view : null;
+        if (!view) return;
+        view.dispatch(toggleFrontmatter(view.state));
+        view.focus();
+        return;
+      }
     }
   }
 
@@ -392,6 +401,7 @@ export class App {
       }
       const result = await tab.doc.save((path, bytes) => this.host.writeFile(path, bytes));
       if (result === "saved") {
+        this.updateTab(tab, frontmatterSaved);
         tab.stamp = await this.host.fileStamp(tab.path).catch(() => tab.stamp);
         tab.dismissed = null;
         tab.pending = null;
@@ -453,6 +463,20 @@ export class App {
     }
   }
 
+  /** The tab's current state: the view's while it is shown. */
+  private liveState(tab: Tab): EditorState {
+    return tab === this.shown && this.view ? this.view.state : tab.state;
+  }
+
+  /** Apply a spec to a tab's state, through the view when the tab is shown. */
+  private updateTab(tab: Tab, make: (state: EditorState) => TransactionSpec | null): void {
+    const live = tab === this.shown ? this.view : null;
+    const spec = make(live ? live.state : tab.state);
+    if (!spec) return;
+    if (live) live.dispatch(spec);
+    else tab.state = tab.state.update(spec).state;
+  }
+
   /**
    * Failed images may be loadable now (a file appeared): forget the failures
    * and redraw only the images at those paths, in every tab. Nothing is
@@ -497,7 +521,9 @@ export class App {
     tab.dismissed = null;
     tab.pending = null;
     tab.unreadable = null;
+    const wasShown = frontmatterShown(this.liveState(tab));
     tab.state = this.tabState(tab, result.text);
+    if (wasShown) tab.state = tab.state.update(showFrontmatter()).state;
     if (tab === this.shown && this.view) this.view.setState(tab.state);
     this.ui.status("");
   }

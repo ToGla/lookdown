@@ -1,7 +1,8 @@
 // Browser harness for the whole app shell: startApp over an in-memory fake host.
 //
 // Open /dev/app.html (Vite dev server). Startup paths come from `?open=a,b`
-// (default /dev/sample.md; `?open=` for the empty window). The page exposes
+// (default /dev/sample.md; `?open=` for the empty window; /dev/frontmatter.md has
+// frontmatter, toggled with Mod-Shift-m). The page exposes
 // `window.__devHost` to drive it from the console or a test browser:
 //   __devHost.files()                 list fake files
 //   __devHost.read(path)              a fake file's text
@@ -20,6 +21,7 @@
 
 import { startApp } from "../src/app";
 import { FakeHost } from "../src/test-host";
+import frontmatter from "./frontmatter.md?raw";
 import sample from "./sample.md?raw";
 
 // Images come from the Vite server: /dev/sample.md resolves ./images/x.png to /dev/images/x.png.
@@ -116,6 +118,7 @@ const host = new BrowserHost();
 host.isMac = /Mac/i.test(navigator.userAgent);
 host.caseInsensitivePaths = /Windows/i.test(navigator.userAgent);
 host.setFile("/dev/sample.md", sample);
+host.setFile("/dev/frontmatter.md", frontmatter);
 host.setFile("/dev/work/notes.md", "# Work notes\n\n- [ ] Ship tabs\n- [x] Write the plan\n");
 host.setFile("/dev/home/notes.md", "# Home notes\n\nSame file name as the work notes, other folder.\n");
 host.setFile("/dev/latin1.md", new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x0a])); // "café" in Latin-1: not UTF-8
