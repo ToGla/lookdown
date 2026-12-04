@@ -90,7 +90,7 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
         "File",
         true,
         &[
-            &item("new", "New…", "CmdOrCtrl+N")?,
+            &item("new", "New", "CmdOrCtrl+N")?,
             &item("open", "Open…", "CmdOrCtrl+O")?,
             &item("openFolder", "Open Folder…", "CmdOrCtrl+Shift+O")?,
             &item("save", "Save", "CmdOrCtrl+S")?,

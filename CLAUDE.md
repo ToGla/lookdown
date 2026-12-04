@@ -69,7 +69,7 @@ The project uses the [superpowers](https://github.com/obra/superpowers) plugin, 
 ## Behavior
 
 - **One window, tabs, single instance.** Opening a file while lookdown runs adds a tab to the existing window (`tauri-plugin-single-instance`). Opening a file that is already open focuses its tab.
-- **Saving:** explicit save (`Mod-s`), per-tab dirty marker, no autosave. Closing a dirty tab prompts; closing the window prompts once listing all unsaved tabs.
+- **Saving:** explicit save (`Mod-s`), per-tab dirty marker, no autosave. `Mod-n` opens an Untitled tab (no file yet); its first save asks for a path. An Untitled tab with text counts as unsaved; an empty one closes silently. Closing a dirty tab prompts; closing the window prompts once listing all unsaved tabs.
 - **External changes:** an open file changed on disk reloads silently if its tab is clean; otherwise warn and let the user choose.
 - **Markdown flavor:** CommonMark + GFM (tables, task lists, strikethrough, autolinks). No math or Mermaid in v1.
 - **Images:** local relative image paths render inline, resolved against the file's directory.

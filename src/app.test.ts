@@ -149,8 +149,8 @@ describe("startup and the empty window", () => {
   });
 
   test("the empty page copy uses Ctrl+N/O, or Cmd+N/O on macOS", () => {
-    expect(emptyText(false)).toBe("Create a file with Ctrl+N, open one with Ctrl+O, or drop one here.");
-    expect(emptyText(true)).toBe("Create a file with ⌘N, open one with ⌘O, or drop one here.");
+    expect(emptyText(false)).toBe("Start a new note with Ctrl+N, open a file with Ctrl+O, or drop one here.");
+    expect(emptyText(true)).toBe("Start a new note with ⌘N, open a file with ⌘O, or drop one here.");
   });
 });
 

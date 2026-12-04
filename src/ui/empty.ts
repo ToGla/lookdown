@@ -2,7 +2,7 @@
 
 export function emptyText(isMac: boolean): string {
   const mod = isMac ? "⌘" : "Ctrl+";
-  return `Create a file with ${mod}N, open one with ${mod}O, or drop one here.`;
+  return `Start a new note with ${mod}N, open a file with ${mod}O, or drop one here.`;
 }
 
 export function createEmptyPage(
