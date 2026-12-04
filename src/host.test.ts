@@ -54,6 +54,7 @@ test("FakeHost reports changes inside the watched folder", async () => {
   ]);
   host.watchError = "boom";
   await expect(host.watchBundle("/c")).rejects.toThrow("boom");
+  expect(host.watching).toBeNull();
   await host.unwatchBundle();
   expect(host.watching).toBeNull();
 });

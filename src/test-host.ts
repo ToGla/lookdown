@@ -240,6 +240,7 @@ export class FakeHost implements Host {
 
   async watchBundle(root: string): Promise<void> {
     this.calls.push(`watchBundle ${root}`);
+    this.watching = null; // like the real command, the old watcher goes first
     if (this.watchError !== null) throw new Error(this.watchError);
     this.watching = root;
   }
