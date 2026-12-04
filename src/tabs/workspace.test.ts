@@ -97,4 +97,32 @@ describe("Workspace", () => {
     expect(w.label(w.tabs[0])).toBe("notes.md — /x/a");
     expect(w.label(w.tabs[1])).toBe("notes.md — /y/a");
   });
+  describe("untitled", () => {
+    const u = (id: number, n: number): TabInfo => ({ id, path: null, untitled: n });
+    it("nextUntitled takes the lowest free number", () => {
+      const w = new Workspace<TabInfo>(false);
+      expect(w.nextUntitled()).toBe(1);
+      w.add(u(1, 1));
+      w.add(u(2, 2));
+      expect(w.nextUntitled()).toBe(3);
+      w.remove(1);
+      expect(w.nextUntitled()).toBe(1);
+    });
+    it("labels Untitled tabs by number", () => {
+      const w = new Workspace<TabInfo>(false);
+      w.add(u(1, 1));
+      w.add(u(2, 2));
+      expect(w.label(w.tabs[0])).toBe("Untitled");
+      expect(w.label(w.tabs[1])).toBe("Untitled 2");
+    });
+    it("find ignores Untitled tabs and labels ignore them for clashes", () => {
+      const w = new Workspace<TabInfo>(false);
+      w.add(u(1, 1));
+      w.add(u(2, 2));
+      w.add(t(3, "/x/a.md"));
+      expect(w.find("/a.md")).toBeNull();
+      expect(w.find("/x/a.md")?.id).toBe(3);
+      expect(w.label(w.tabs[2])).toBe("a.md");
+    });
+  });
 });
