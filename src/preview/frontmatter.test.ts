@@ -1,7 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-import { findFrontmatter, isBlankContent } from "./frontmatter";
+import { findFrontmatter, isBlankContent, markdownToCopy } from "./frontmatter";
 import { mdState } from "./test-helpers";
 
 const text = (s: string) => Text.of(s.split("\n"));
@@ -90,5 +90,38 @@ describe("frontmatter syntax", () => {
       const node = nodes(doc).find((n) => n.name === "Frontmatter");
       expect(node?.to, doc).toBe(findFrontmatter(text(doc))?.to);
     }
+  });
+});
+
+describe("markdownToCopy", () => {
+  const copy = (s: string) => markdownToCopy(text(s));
+
+  it("copies the whole text when there is no frontmatter", () => {
+    expect(copy("# A\n\nb")).toBe("# A\n\nb");
+  });
+
+  it("drops the frontmatter and the blank lines after it", () => {
+    expect(copy("---\nsrc: chat\n---\n\n\n# A\nb")).toBe("# A\nb");
+  });
+
+  it("drops a block closed by ...", () => {
+    expect(copy("---\nsrc: chat\n...\n# A")).toBe("# A");
+  });
+
+  it("is empty for a file holding only frontmatter", () => {
+    expect(copy("---\nsrc: chat\n---")).toBe("");
+    expect(copy("---\n---\n\n")).toBe("");
+  });
+
+  it("keeps an unclosed --- (not frontmatter)", () => {
+    expect(copy("---\n# A\nb")).toBe("---\n# A\nb");
+  });
+
+  it("keeps a later rule", () => {
+    expect(copy("# A\n\n---\n\nb")).toBe("# A\n\n---\n\nb");
+  });
+
+  it("treats whitespace-only lines after the block as blank and keeps the rest verbatim", () => {
+    expect(copy("---\na: 1\n---\n   \n\t\nbody  \n")).toBe("body  \n");
   });
 });
