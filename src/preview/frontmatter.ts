@@ -41,6 +41,13 @@ export function isBlankContent(doc: Text, b: FrontmatterBlock): boolean {
   return doc.sliceString(b.contentFrom, b.contentTo).trim() === "";
 }
 
+/** The text to copy for a chat: all of it, minus frontmatter and the blank lines after it. */
+export function markdownToCopy(doc: Text): string {
+  const block = findFrontmatter(doc);
+  if (!block) return doc.toString();
+  return doc.sliceString(block.end).replace(/^(?:[ \t]*(?:\n|$))+/, "");
+}
+
 /**
  * End offset of the closing fence line, scanning the raw input after the opening
  * line. The scan must come before consuming lines: a block parser can't go back.

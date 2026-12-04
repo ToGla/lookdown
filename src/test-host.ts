@@ -35,6 +35,10 @@ export class FakeHost implements Host {
   readonly titles: string[] = [];
   readonly writes: { path: string; bytes: Uint8Array }[] = [];
   readonly opened: string[] = [];
+  /** The last text `writeClipboard` received; null until then. */
+  clipboard: string | null = null;
+  /** Make `writeClipboard` throw this error. */
+  clipboardError: string | null = null;
   /** Every `setUnsaved` call, in order. */
   readonly unsavedCalls: boolean[] = [];
   /** Host calls in order, e.g. to check the queue listener comes before takePaths. */
@@ -191,6 +195,11 @@ export class FakeHost implements Host {
 
   async openUrl(url: string): Promise<void> {
     this.opened.push(url);
+  }
+
+  async writeClipboard(text: string): Promise<void> {
+    if (this.clipboardError !== null) throw new Error(this.clipboardError);
+    this.clipboard = text;
   }
 
   async ask(message: string, buttons: [string, string, string?]): Promise<0 | 1 | 2> {

@@ -1,6 +1,6 @@
 import { EditorState, StateEffect, type Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import { redo, undo } from "@codemirror/commands";
+import { redo, undo, undoDepth } from "@codemirror/commands";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { App, type AppModel, type AppUi, type ViewPort, isCommand, isReloadKey, keyCommand } from "./app";
@@ -1961,5 +1961,108 @@ describe("bundle", () => {
       expect(ui.model.tree?.rootName).toBe("b");
       expect(ui.model.reopen).toBeNull();
     });
+  });
+});
+
+describe("copy markdown", () => {
+  const key = (k: string, mods: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) => ({
+    key: k,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    ...mods,
+  });
+
+  beforeEach(() => {
+    host.setFile("/docs/fm.md", "---\nsrc: chat\n---\n\n# A\nb\n");
+    host.setFile("/docs/fmonly.md", "---\na: 1\n---\n");
+  });
+
+  test("copies the tab's text without frontmatter and changes nothing", async () => {
+    await app.openPaths(["/docs/fm.md"]);
+    const before = ui.view.state;
+    await app.run("copyMarkdown");
+    expect(host.clipboard).toBe("# A\nb\n");
+    expect(ui.statusLine).toBe("Copied fm.md.");
+    expect(app.active?.doc.isDirty()).toBe(false);
+    expect(ui.view.state.selection.eq(before.selection)).toBe(true);
+    expect(undoDepth(ui.view.state)).toBe(undoDepth(before));
+  });
+
+  test("leaves shown frontmatter out too, with the cursor inside it", async () => {
+    await app.openPaths(["/docs/fm.md"]);
+    await app.run("frontmatter");
+    ui.view.dispatch({ selection: { anchor: 6 } });
+    const selection = ui.view.state.selection;
+    await app.run("copyMarkdown");
+    expect(host.clipboard).toBe("# A\nb\n");
+    expect(ui.view.state.selection.eq(selection)).toBe(true);
+  });
+
+  test("a CRLF file is copied with LF and without frontmatter", async () => {
+    host.setFile("/docs/crlf.md", "---\r\na: 1\r\n---\r\n\r\nbody\r\n");
+    await app.openPaths(["/docs/crlf.md"]);
+    await app.run("copyMarkdown");
+    expect(host.clipboard).toBe("body\n");
+  });
+
+  test("frontmatter only: nothing to copy", async () => {
+    await app.openPaths(["/docs/fmonly.md"]);
+    await app.run("copyMarkdown");
+    expect(ui.statusLine).toBe("Nothing to copy.");
+    expect(host.clipboard).toBeNull();
+  });
+
+  test("whitespace only: nothing to copy, clipboard untouched", async () => {
+    await app.run("new");
+    ui.view.dispatch({ changes: { from: 0, insert: "\n  \n\t\n" } });
+    await app.run("copyMarkdown");
+    expect(ui.statusLine).toBe("Nothing to copy.");
+    expect(host.clipboard).toBeNull();
+  });
+
+  test("a failing clipboard write shows the error", async () => {
+    await app.openPaths(["/docs/a.md"]);
+    host.clipboardError = "denied";
+    await app.run("copyMarkdown");
+    expect(ui.statusLine).toBe("Could not copy: denied");
+  });
+
+  test("works on an Untitled tab", async () => {
+    await app.run("new");
+    ui.view.dispatch({ changes: { from: 0, insert: "draft" } });
+    await app.run("copyMarkdown");
+    expect(host.clipboard).toBe("draft");
+    expect(ui.statusLine).toBe("Copied Untitled.");
+  });
+
+  test("with no tab open nothing happens", async () => {
+    await app.start();
+    const statuses = ui.statuses.length;
+    await app.run("copyMarkdown");
+    expect(host.clipboard).toBeNull();
+    expect(ui.statuses.length).toBe(statuses);
+  });
+
+  test("unsaved edits are copied", async () => {
+    await app.openPaths(["/docs/a.md"]);
+    ui.view.dispatch({ changes: { from: 0, insert: "new " } });
+    await app.run("copyMarkdown");
+    expect(host.clipboard).toBe("new alpha\n");
+  });
+
+  test("Mod-Shift-c maps to it; Mod-c without Shift does not", () => {
+    expect(keyCommand(key("C", { shiftKey: true, metaKey: true }), true)).toBe("copyMarkdown");
+    expect(keyCommand(key("C", { shiftKey: true, ctrlKey: true }), false)).toBe("copyMarkdown");
+    expect(keyCommand(key("c", { metaKey: true }), true)).toBeNull();
+    expect(keyCommand(key("c", { ctrlKey: true }), false)).toBeNull();
+  });
+
+  test("the macOS menu runs it", async () => {
+    await app.start();
+    await app.openPaths(["/docs/fm.md"]);
+    host.menu("copyMarkdown");
+    await vi.waitFor(() => expect(host.clipboard).toBe("# A\nb\n"));
   });
 });

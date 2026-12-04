@@ -75,6 +75,7 @@ The project uses the [superpowers](https://github.com/obra/superpowers) plugin, 
 - **Images:** local relative image paths render inline, resolved against the file's directory.
 - **Bundles (folders):** `Mod-Shift-o` (Open Folder) opens a folder as an OKF bundle with a file tree (`Mod-Shift-e` toggles it); Close Folder is a command too; New concept is a tree action (`App.newConcept`, via the tree's "+" and "+ New"). Mod+click on a local `.md` link opens it (OKF v0.3: `/` = bundle root, else the file's folder). Concept files show an OKF header. The last folder is offered as a one-click Reopen on the empty page, never opened automatically (macOS delivers Finder files after startup). Opening a single file works as before, with no tree. New `Host` methods: `pickFolder`, `listDir`, `watchBundle`, `unwatchBundle`, `onBundleChanged`, `loadSetting`/`saveSetting` (localStorage `lookdown.*`).
 - **Frontmatter:** a leading `---` YAML block (closed by `---` or `...`) is hidden by default; `Mod-Shift-m` toggles it per tab, shown as key/value rows over the raw text. While hidden, the cursor stays below it and a user edit that would touch it is dropped as a whole. Toggling on in a file without one inserts an empty block (a real edit), removed again if hidden while still empty and unsaved.
+- **Copy Markdown:** `Mod-Shift-c` copies the active tab's raw text without the frontmatter block (hidden or shown) through `Host.writeClipboard` (clipboard-manager plugin, write-text only); it never changes the document.
 
 ## Platforms
 

@@ -8,6 +8,7 @@ import type { EditorState, StateEffect, TransactionSpec } from "@codemirror/stat
 
 import { OpenDocument } from "./document";
 import { createTabState, createView, reloadTransaction } from "./editor";
+import { markdownToCopy } from "./preview/frontmatter";
 import { frontmatterSaved, frontmatterShown, showFrontmatter, toggleFrontmatter } from "./preview/frontmatter-state";
 import { previewConfig, retryImages, setDocPath } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
@@ -123,6 +124,7 @@ const COMMANDS = ["new", "open", "close", "next", "previous", "save", "undo", "r
   "openFolder",
   "closeFolder",
   "toggleTree",
+  "copyMarkdown",
 ] as const;
 
 /** Frontend commands, run by window-level keys and the macOS menu bar. */
@@ -140,7 +142,7 @@ export interface KeyLike {
   altKey: boolean;
 }
 
-/** Window-level keys: `Mod-n`, `Mod-o`, `Mod-w`, `Mod-s`, `Mod-Shift-t`, `Mod-Shift-m`, `Ctrl+(Shift+)Tab`, `Ctrl+PageDown/PageUp`. */
+/** Window-level keys: `Mod-n`, `Mod-o`, `Mod-w`, `Mod-s`, `Mod-Shift-t`, `Mod-Shift-m`, `Mod-Shift-c`, `Ctrl+(Shift+)Tab`, `Ctrl+PageDown/PageUp`. */
 export function keyCommand(e: KeyLike, isMac: boolean): Command | null {
   if (e.altKey) return null;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
@@ -155,6 +157,7 @@ export function keyCommand(e: KeyLike, isMac: boolean): Command | null {
   if (mod && e.shiftKey && e.key.toLowerCase() === "m") return "frontmatter";
   if (mod && e.shiftKey && e.key.toLowerCase() === "o") return "openFolder";
   if (mod && e.shiftKey && e.key.toLowerCase() === "e") return "toggleTree";
+  if (mod && e.shiftKey && e.key.toLowerCase() === "c") return "copyMarkdown";
   if (e.ctrlKey && !e.metaKey) {
     if (e.key === "Tab") return e.shiftKey ? "previous" : "next";
     if (!e.shiftKey && e.key === "PageDown") return "next";
@@ -412,6 +415,8 @@ export class App {
       }
       case "closeFolder":
         return this.closeFolder();
+      case "copyMarkdown":
+        return this.copyMarkdown();
       case "toggleTree":
         if (!this.tree) return;
         this.treeHidden = !this.treeHidden;
@@ -520,6 +525,25 @@ export class App {
     tab.untitled = this.workspace.nextUntitled();
     this.workspace.add(tab);
     this.sync();
+  }
+
+  /** Copy the active tab's Markdown, without frontmatter, to the clipboard. Changes nothing. */
+  private async copyMarkdown(): Promise<void> {
+    const tab = this.workspace.active;
+    if (!tab) return;
+    const text = markdownToCopy(this.liveState(tab).doc);
+    if (text.trim() === "") {
+      this.ui.status("Nothing to copy.");
+      return;
+    }
+    const label = this.workspace.label(tab);
+    try {
+      await this.host.writeClipboard(text);
+    } catch (error) {
+      this.ui.status(`Could not copy: ${errorText(error)}`);
+      return;
+    }
+    this.ui.status(`Copied ${label}.`);
   }
 
   /** Close a tab; an unsaved one asks Save / Don't save / Cancel first. */
