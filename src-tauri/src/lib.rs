@@ -1,3 +1,4 @@
+mod bundle;
 mod files;
 mod menu;
 mod quit;
@@ -35,6 +36,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(files::PathQueue::new(startup))
         .manage(quit::Unsaved::default())
+        .manage(bundle::BundleWatch::default())
         .invoke_handler(tauri::generate_handler![
             files::take_paths,
             files::read_file,
@@ -42,6 +44,9 @@ pub fn run() {
             files::file_size,
             files::file_stamp,
             files::create_file,
+            bundle::list_dir,
+            bundle::watch_bundle,
+            bundle::unwatch_bundle,
             quit::set_unsaved
         ]);
     #[cfg(target_os = "macos")]

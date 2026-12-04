@@ -6,6 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import * as native from "./native";
+import type { DirEntry } from "./bundle/tree";
 import type { Stamp } from "./tabs/disk";
 
 export interface Host {
@@ -37,6 +38,15 @@ export interface Host {
   setUnsaved(unsaved: boolean): void;
   /** macOS menu bar items; the payload is a command name, checked by the caller. */
   onMenuCommand(cb: (payload: unknown) => void): void;
+  /** Native folder picker; null when cancelled. */
+  pickFolder(): Promise<string | null>;
+  listDir(path: string): Promise<DirEntry[]>;
+  /** Rejects when the watcher could not start. */
+  watchBundle(root: string): Promise<void>;
+  unwatchBundle(): Promise<void>;
+  onBundleChanged(cb: (change: { root: string; dirs: string[] }) => void): void;
+  loadSetting(key: string): string | null;
+  saveSetting(key: string, value: string | null): void;
 }
 
 export const OPEN_FILTERS = [
@@ -119,6 +129,31 @@ export function tauriHost(): Host {
     },
     onMenuCommand(cb) {
       void native.onMenuCommand(cb);
+    },
+    async pickFolder() {
+      const picked = await open({ directory: true, multiple: false });
+      return typeof picked === "string" ? picked : null;
+    },
+    listDir: native.listDir,
+    watchBundle: native.watchBundle,
+    unwatchBundle: native.unwatchBundle,
+    onBundleChanged(cb) {
+      void native.onBundleChanged(cb);
+    },
+    loadSetting(key) {
+      try {
+        return localStorage.getItem(`lookdown.${key}`);
+      } catch {
+        return null;
+      }
+    },
+    saveSetting(key, value) {
+      try {
+        if (value === null) localStorage.removeItem(`lookdown.${key}`);
+        else localStorage.setItem(`lookdown.${key}`, value);
+      } catch {
+        // storage unavailable: the setting just isn't remembered
+      }
     },
     onFocus(cb) {
       void getCurrentWindow().onFocusChanged(({ payload: focused }) => {

@@ -2,7 +2,9 @@
 // fake files with settable stamps, scripted dialogs, and callable OS events.
 
 import type { Host } from "./host";
+import type { DirEntry } from "./bundle/tree";
 import type { Stamp } from "./tabs/disk";
+import { isInside, parentPath } from "./tabs/paths";
 
 export interface AskCall {
   message: string;
@@ -41,7 +43,18 @@ export class FakeHost implements Host {
   readErrors = new Map<string, string>();
   writeErrors = new Map<string, string>();
 
+  /** Extra empty folders, besides the ones implied by `files`. */
+  readonly dirs = new Set<string>();
+  /** Answers for `pickFolder`, used in order; empty = dialog cancelled. */
+  folderPicks: (string | null)[] = [];
+  readonly settings = new Map<string, string>();
+  /** The folder `watchBundle` is watching, if any. */
+  watching: string | null = null;
+  /** Make `watchBundle` reject with this error. */
+  watchError: string | null = null;
+
   private clock = 1000;
+  private bundleListeners: ((change: { root: string; dirs: string[] }) => void)[] = [];
   private queuedListeners: (() => void)[] = [];
   private dropListeners: ((paths: string[]) => void)[] = [];
   private focusListeners: (() => void)[] = [];
@@ -59,11 +72,24 @@ export class FakeHost implements Host {
     const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
     this.files.set(path, bytes);
     this.stamps.set(path, { modifiedMs: (this.clock += 1000), size: bytes.length });
+    this.notifyBundle(path);
   }
 
   deleteFile(path: string): void {
     this.files.delete(path);
     this.stamps.delete(path);
+    this.notifyBundle(path);
+  }
+
+  private notifyBundle(path: string): void {
+    if (this.watching !== null && isInside(path, this.watching, this.caseInsensitivePaths)) {
+      this.changeBundle(this.watching, parentPath(path));
+    }
+  }
+
+  /** Simulate the bundle watcher reporting changed folders. */
+  changeBundle(root: string, ...dirs: string[]): void {
+    for (const cb of this.bundleListeners) cb({ root, dirs });
   }
 
   text(path: string): string | undefined {
@@ -187,5 +213,52 @@ export class FakeHost implements Host {
 
   onMenuCommand(cb: (payload: unknown) => void): void {
     this.menuListeners.push(cb);
+  }
+
+  async pickFolder(): Promise<string | null> {
+    this.calls.push("pickFolder");
+    return this.folderPicks.shift() ?? null;
+  }
+
+  async listDir(path: string): Promise<DirEntry[]> {
+    this.calls.push(`listDir ${path}`);
+    const prefix = path.endsWith("/") ? path : `${path}/`;
+    const found = new Map<string, boolean>();
+    let any = this.dirs.has(path);
+    for (const p of [...this.files.keys(), ...this.dirs]) {
+      if (!p.startsWith(prefix)) continue;
+      any = true;
+      const rest = p.slice(prefix.length);
+      const slash = rest.indexOf("/");
+      const isDir = slash >= 0 || this.dirs.has(p);
+      const name = slash >= 0 ? rest.slice(0, slash) : rest;
+      found.set(name, (found.get(name) ?? false) || isDir);
+    }
+    if (!any) throw new Error(`no such folder: ${path}`);
+    return [...found].map(([name, isDir]) => ({ name, isDir }));
+  }
+
+  async watchBundle(root: string): Promise<void> {
+    this.calls.push(`watchBundle ${root}`);
+    if (this.watchError !== null) throw new Error(this.watchError);
+    this.watching = root;
+  }
+
+  async unwatchBundle(): Promise<void> {
+    this.calls.push("unwatchBundle");
+    this.watching = null;
+  }
+
+  onBundleChanged(cb: (change: { root: string; dirs: string[] }) => void): void {
+    this.bundleListeners.push(cb);
+  }
+
+  loadSetting(key: string): string | null {
+    return this.settings.get(key) ?? null;
+  }
+
+  saveSetting(key: string, value: string | null): void {
+    if (value === null) this.settings.delete(key);
+    else this.settings.set(key, value);
   }
 }
