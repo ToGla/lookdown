@@ -12,13 +12,19 @@ import { frontmatterSaved, frontmatterShown, showFrontmatter, toggleFrontmatter 
 import { previewConfig, retryImages } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { insertTable } from "./preview/table-edit";
+import { resolveConceptLink } from "./bundle/links";
+import { type OkfHeader, okfHeader } from "./bundle/okf";
+import { BundleTree, type TreeNode, conceptFileName } from "./bundle/tree";
+import { isOpenableUrl } from "./preview/links";
 import type { Host } from "./host";
 import { closeAll } from "./tabs/closing";
 import { type Stamp, compareStamp, diskAction, needsOverwriteConfirm } from "./tabs/disk";
-import { baseName, newFileDefaultPath, withMarkdownExtension } from "./tabs/paths";
+import { baseName, childPath, newFileDefaultPath, parentDir, pathKey, withMarkdownExtension } from "./tabs/paths";
 import { Workspace } from "./tabs/workspace";
 import { type BarAction, type BarModel, barModel, createDiskBar } from "./ui/diskbar";
 import { createEmptyPage } from "./ui/empty";
+import { createOkfHeader } from "./ui/okf-header";
+import { createTree } from "./ui/tree";
 import { type TabModel, createTabBar } from "./ui/tabbar";
 
 /** How often open files are checked for changes on disk. */
@@ -71,11 +77,33 @@ export interface ViewPort {
   destroy(): void;
 }
 
+/** The folder tree for the UI (plain data, so the render dedupe works). */
+/** A folder's display name: its last segment, or the whole path for a filesystem root. */
+function folderName(path: string): string {
+  return baseName(path) || path;
+}
+
+export interface TreeModel {
+  rootName: string;
+  nodes: TreeNode[];
+  activePath: string | null;
+  /** `pathKey` of the active path, compared against `pathKey(node.path, caseInsensitive)`. */
+  activeKey: string | null;
+  caseInsensitive: boolean;
+  hidden: boolean;
+}
+
 export interface AppModel {
   tabs: TabModel[];
   activeId: number | null;
   /** The disk bar for the active tab. */
   bar: BarModel | null;
+  /** The open folder, if any. */
+  tree: TreeModel | null;
+  /** OKF header fields of the active tab's concept. */
+  header: OkfHeader | null;
+  /** Folder name to offer reopening (empty page), or null. */
+  reopen: string | null;
 }
 
 /** What the controller needs from the page. */
@@ -87,7 +115,12 @@ export interface AppUi {
   setUnsaved(unsaved: boolean): void;
 }
 
-const COMMANDS = ["new", "open", "close", "next", "previous", "save", "undo", "redo", "table", "frontmatter"] as const;
+const COMMANDS = ["new", "open", "close", "next", "previous", "save", "undo", "redo", "table",
+  "frontmatter",
+  "openFolder",
+  "closeFolder",
+  "toggleTree",
+] as const;
 
 /** Frontend commands, run by window-level keys and the macOS menu bar. */
 export type Command = (typeof COMMANDS)[number];
@@ -117,6 +150,8 @@ export function keyCommand(e: KeyLike, isMac: boolean): Command | null {
   }
   if (mod && e.shiftKey && e.key.toLowerCase() === "t") return "table";
   if (mod && e.shiftKey && e.key.toLowerCase() === "m") return "frontmatter";
+  if (mod && e.shiftKey && e.key.toLowerCase() === "o") return "openFolder";
+  if (mod && e.shiftKey && e.key.toLowerCase() === "e") return "toggleTree";
   if (e.ctrlKey && !e.metaKey) {
     if (e.key === "Tab") return e.shiftKey ? "previous" : "next";
     if (!e.shiftKey && e.key === "PageDown") return "next";
@@ -165,6 +200,11 @@ export class App {
   /** The window may close; unsaved tabs no longer guard against unload. */
   private closeApproved = false;
   private lastUnsaved = false;
+  private tree: BundleTree | null = null;
+  private treeHidden = false;
+  /** Bumped by every openFolder/closeFolder, so stale opens drop their result. */
+  private bundleGen = 0;
+  private reopenName: string | null = null;
 
   constructor(
     private readonly host: Host,
@@ -181,6 +221,10 @@ export class App {
     return this.workspace.active;
   }
 
+  get bundleRoot(): string | null {
+    return this.tree?.root ?? null;
+  }
+
   /** Hook up the host's events, start watching files, then open the startup paths. */
   start(): Promise<void> {
     // Listen before the first drain, so paths queued in between are not missed.
@@ -190,14 +234,97 @@ export class App {
     this.host.onMenuCommand((payload) => {
       if (isCommand(payload)) void this.run(payload);
     });
+    this.host.onBundleChanged(({ root, dirs }) => {
+      const tree = this.tree;
+      const ci = this.host.caseInsensitivePaths;
+      if (this.stopped || !tree || pathKey(root, ci) !== pathKey(tree.root, ci)) return;
+      void this.relist(tree, tree.loadedAmong(dirs));
+    });
     this.host.onFocus(() => {
       if (this.stopped) return;
       this.retryImages();
       void this.checkDisk();
+      if (this.tree) void this.relist(this.tree, this.tree.loadedDirs());
     });
     this.timer = setInterval(() => void this.checkDisk(), POLL_MS);
     this.refresh();
-    return this.drain();
+    return this.drain().then(() => this.checkReopen());
+  }
+
+  /** After the startup files: offer the last folder when nothing else is open. */
+  private async checkReopen(): Promise<void> {
+    const last = this.host.loadSetting("lastBundle");
+    if (last === null || this.stopped || this.tree || this.workspace.tabs.length > 0) return;
+    const gen = this.bundleGen;
+    try {
+      await this.host.listDir(last);
+    } catch {
+      this.host.saveSetting("lastBundle", null);
+      return;
+    }
+    if (this.stopped || this.tree || gen !== this.bundleGen || this.workspace.tabs.length > 0) return;
+    this.reopenName = folderName(last);
+    this.refresh();
+  }
+
+  async reopenBundle(): Promise<void> {
+    const last = this.host.loadSetting("lastBundle");
+    if (last !== null) await this.openFolder(last);
+  }
+
+  /** Create `<input>.md` in a folder (never overwriting), expand the folder and open the file. */
+  async newConcept(dir: string, input: string): Promise<void> {
+    const parsed = conceptFileName(input);
+    if ("error" in parsed) {
+      if (parsed.error === "separator") this.ui.status("A name can't contain / or \\.");
+      return;
+    }
+    const tree = this.tree;
+    const path = childPath(dir, parsed.name);
+    let created: boolean;
+    try {
+      created = await this.host.createFile(path);
+    } catch (error) {
+      this.ui.status(`Could not create ${path}: ${errorText(error)}`);
+      return;
+    }
+    if (!created) {
+      this.ui.status(`${parsed.name} already exists.`);
+      return;
+    }
+    if (tree && this.tree === tree) {
+      await this.relist(tree, [dir]);
+      if (this.tree === tree && tree.isLoaded(dir)) {
+        tree.setExpanded(dir, true);
+        this.refresh();
+      }
+    }
+    await this.openPaths([path]);
+  }
+
+  /** Follow a link clicked in a tab: web and mail to the host, `.md` links to a tab. */
+  async followLink(tab: Tab, url: string): Promise<void> {
+    if (isOpenableUrl(url)) {
+      try {
+        await this.host.openUrl(url);
+      } catch (error) {
+        this.ui.status(`Could not open ${url}: ${errorText(error)}`);
+      }
+      return;
+    }
+    const path = resolveConceptLink(tab.path, url, this.bundleRoot, this.host.caseInsensitivePaths);
+    if (path === null) return;
+    let stamp: Stamp | null;
+    try {
+      stamp = await this.host.fileStamp(path);
+    } catch {
+      stamp = null;
+    }
+    if (stamp === null) {
+      this.ui.status(`No such file: ${path}`);
+      return;
+    }
+    await this.openPaths([path]);
   }
 
   /** Stop watching files (tests, teardown). */
@@ -264,6 +391,25 @@ export class App {
         view.focus();
         return;
       }
+      case "openFolder": {
+        let root: string | null;
+        try {
+          root = await this.host.pickFolder();
+        } catch (error) {
+          this.ui.status(`Could not show the folder dialog: ${errorText(error)}`);
+          return;
+        }
+        if (root !== null) await this.openFolder(root);
+        return;
+      }
+      case "closeFolder":
+        return this.closeFolder();
+      case "toggleTree":
+        if (!this.tree) return;
+        this.treeHidden = !this.treeHidden;
+        this.host.saveSetting("treeHidden", this.treeHidden ? "1" : null);
+        this.refresh();
+        return;
       case "frontmatter": {
         const view = this.shown ? this.view : null;
         if (!view) return;
@@ -272,6 +418,92 @@ export class App {
         return;
       }
     }
+  }
+
+  /**
+   * Show a folder as a tree and watch it; tabs are untouched. The new root is
+   * listed first, so a failure leaves the current bundle as it was. Of
+   * overlapping opens/closes the last one wins (`bundleGen`).
+   */
+  async openFolder(root: string): Promise<void> {
+    const gen = ++this.bundleGen;
+    let entries;
+    try {
+      entries = await this.host.listDir(root);
+    } catch (error) {
+      if (gen === this.bundleGen) this.ui.status(`Could not open folder ${root}: ${errorText(error)}`);
+      return;
+    }
+    if (gen !== this.bundleGen) return;
+    await this.stopWatching();
+    if (gen !== this.bundleGen) return;
+    const tree = new BundleTree(root, this.host.caseInsensitivePaths);
+    tree.setEntries(root, entries);
+    this.tree = tree;
+    this.reopenName = null;
+    this.treeHidden = this.host.loadSetting("treeHidden") === "1";
+    this.host.saveSetting("lastBundle", root);
+    this.refresh();
+    try {
+      await this.host.watchBundle(root);
+    } catch (error) {
+      if (gen === this.bundleGen) this.ui.status(`Live folder updates are off: ${errorText(error)}`);
+    }
+  }
+
+  async closeFolder(): Promise<void> {
+    this.bundleGen++;
+    if (!this.tree) return;
+    this.tree = null;
+    this.host.saveSetting("lastBundle", null);
+    this.refresh();
+    await this.stopWatching();
+  }
+
+  /** Collapse an expanded folder; otherwise list it if needed, then expand. */
+  async toggleDir(dir: string): Promise<void> {
+    const tree = this.tree;
+    if (!tree) return;
+    if (tree.isExpanded(dir)) {
+      tree.setExpanded(dir, false);
+    } else {
+      if (!tree.isLoaded(dir)) await this.relist(tree, [dir]);
+      if (this.tree !== tree || !tree.isLoaded(dir)) return;
+      tree.setExpanded(dir, true);
+    }
+    this.refresh();
+  }
+
+  private async stopWatching(): Promise<void> {
+    try {
+      await this.host.unwatchBundle();
+    } catch {
+      // nothing watched, or the watcher is already gone
+    }
+  }
+
+  /**
+   * Re-read folders into the tree. A folder that cannot be listed (deleted
+   * since the event) is skipped and its parent is listed instead, which prunes
+   * it; only the root reports an error.
+   */
+  private async relist(tree: BundleTree, dirs: readonly string[]): Promise<void> {
+    const ci = this.host.caseInsensitivePaths;
+    const todo = [...dirs];
+    const seen = new Set<string>();
+    for (let dir = todo.shift(); dir !== undefined; dir = todo.shift()) {
+      const k = pathKey(dir, ci);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      try {
+        const entries = await this.host.listDir(dir);
+        if (this.tree === tree) tree.setEntries(dir, entries);
+      } catch (error) {
+        if (k === pathKey(tree.root, ci)) this.ui.status(`Could not list ${dir}: ${errorText(error)}`);
+        else todo.push(parentDir(dir));
+      }
+    }
+    if (this.tree === tree) this.refresh();
   }
 
   /**
@@ -647,8 +879,7 @@ export class App {
         for (const tr of update.transactions) tab.doc.track(tr);
         if (update.docChanged) this.refresh();
       },
-      openUrl: (url) =>
-        void this.host.openUrl(url).catch((error) => this.ui.status(`Could not open ${url}: ${errorText(error)}`)),
+      openUrl: (url) => void this.followLink(tab, url),
       docPath: tab.path,
       imageIO: { size: (p) => this.host.fileSize(p), read: (p) => this.host.readFile(p) },
     });
@@ -695,6 +926,16 @@ export class App {
       tabs: ws.tabs.map((t) => ({ id: t.id, label: ws.label(t), path: t.path, marker: marker(t) })),
       activeId: active?.id ?? null,
       bar: active && pending ? barModel(pending.kind, ws.label(active), pending.error) : null,
+      tree: this.tree && {
+        rootName: folderName(this.tree.root),
+        nodes: this.tree.nodes(),
+        activePath: active?.path ?? null,
+        activeKey: active ? pathKey(active.path, this.host.caseInsensitivePaths) : null,
+        caseInsensitive: this.host.caseInsensitivePaths,
+        hidden: this.treeHidden,
+      },
+      header: active ? okfHeader(this.liveState(active).doc) : null,
+      reopen: this.tree || this.workspace.tabs.length > 0 ? null : this.reopenName,
     };
     const key = JSON.stringify(model);
     if (key !== this.lastModel) {
@@ -733,19 +974,34 @@ function editorPort(parent: HTMLElement, state: EditorState): ViewPort {
   };
 }
 
-export function startApp(root: { tabs: HTMLElement; app: HTMLElement; status: HTMLElement }, host: Host): void {
-  const empty = createEmptyPage(root.app, host.isMac);
+export function startApp(
+  root: { tabs: HTMLElement; tree: HTMLElement; app: HTMLElement; status: HTMLElement },
+  host: Host,
+): App {
+  const empty = createEmptyPage(root.app, host.isMac, () => void app.reopenBundle());
+  const tree = createTree(root.tree, {
+    toggle: (dir) => void app.toggleDir(dir),
+    open: (path) => void app.openPaths([path]),
+    create: (dir, name) => {
+      const target = dir || app.bundleRoot;
+      if (target) void app.newConcept(target, name);
+    },
+    close: () => void app.closeFolder(),
+  });
   const tabBar = createTabBar(root.tabs, {
     select: (id) => app.select(id),
     close: (id) => void app.closeTab(id),
   });
   const diskBar = createDiskBar(root.app, (action) => void app.barAction(action));
+  const okfHeader = createOkfHeader(root.app);
   const ui: AppUi = {
     createView: (state) => editorPort(root.app, state),
     render(model) {
       tabBar.render(model.tabs, model.activeId);
       diskBar.render(model.bar);
-      empty.show(model.tabs.length === 0);
+      tree.render(model.tree);
+      okfHeader.render(model.header);
+      empty.show(model.tabs.length === 0, model.reopen);
     },
     status(message) {
       root.status.textContent = message;
@@ -781,4 +1037,5 @@ export function startApp(root: { tabs: HTMLElement; app: HTMLElement; status: HT
 
   ui.status("");
   void app.start();
+  return app;
 }

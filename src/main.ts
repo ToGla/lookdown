@@ -9,4 +9,7 @@ function element(selector: string): HTMLElement {
   return el;
 }
 
-startApp({ tabs: element("#tabs"), app: element("#app"), status: element("#status") }, tauriHost());
+startApp(
+  { tabs: element("#tabs"), tree: element("#tree"), app: element("#app"), status: element("#status") },
+  tauriHost(),
+);

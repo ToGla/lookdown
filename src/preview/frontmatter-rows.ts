@@ -6,7 +6,7 @@
 import type { Handler } from "./decorations";
 import { frontmatterShown } from "./frontmatter-state";
 
-const KEY = /^([^\s#:][^:]*):(?=[ \t]|$)[ \t]*/;
+export const KEY = /^([^\s#:][^:]*):(?=[ \t]|$)[ \t]*/;
 
 export const frontmatterHandlers: Record<string, Handler> = {
   Frontmatter(node, state, emit) {

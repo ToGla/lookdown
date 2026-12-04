@@ -132,8 +132,11 @@ pub struct Stamp {
 /// platform cannot report a modification time (the size still differs).
 ///
 /// Unlike `file_size`, not gated by `check_local`: it only ever receives the
-/// paths of documents the user opened (arguments, drop, open dialog), never
-/// paths taken from document content, and `read_file` already reads those.
+/// paths of documents the user opened (arguments, drop, open dialog) or link
+/// targets the frontend resolved under the document's folder or the bundle
+/// root (`resolveConceptLink`, which never produces UNC or device paths unless
+/// the document or bundle already is one, and rejects UNC documents), and
+/// `read_file` already reads those.
 /// Refusing UNC paths here would break change detection and save checks for
 /// documents on a network share. `file_size` stays guarded because image
 /// paths come from the Markdown text.

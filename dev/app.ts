@@ -14,6 +14,11 @@
 //   __devHost.drop(...paths)          drop these files on the window
 //   __devHost.requestClose()          the window's close button; resolves true if it would close
 //   __devHost.failWrites(path, msg)   make saves of path fail with msg (msg "" to stop)
+//   __devHost.change(...dirs)         the open folder's watcher reports these folders as changed
+//
+// `?bundle=/dev` opens that folder as a bundle (file tree) after start-up; Mod-Shift-o asks for
+// a folder with window.prompt. Without a bundle, a folder remembered in settings is offered as
+// "Reopen <name>" on the empty page.
 //
 // Prompts (close, window close, overwrite) show as a small in-page dialog;
 // Escape picks the last button (Cancel). The disk bar shows above the editor.
@@ -52,6 +57,29 @@ class BrowserHost extends FakeHost {
       .split(";")
       .map((p) => p.trim())
       .filter((p) => p !== "");
+  }
+
+  override async pickFolder(): Promise<string | null> {
+    this.calls.push("pickFolder");
+    const answer = window.prompt("Open which folder?", "/dev");
+    return answer && answer.trim() !== "" ? answer.trim() : null;
+  }
+
+  override loadSetting(key: string): string | null {
+    try {
+      return localStorage.getItem(`lookdown.${key}`);
+    } catch {
+      return null;
+    }
+  }
+
+  override saveSetting(key: string, value: string | null): void {
+    try {
+      if (value === null) localStorage.removeItem(`lookdown.${key}`);
+      else localStorage.setItem(`lookdown.${key}`, value);
+    } catch {
+      // storage unavailable: not remembered
+    }
   }
 
   override ask(message: string, buttons: [string, string, string?]): Promise<0 | 1 | 2> {
@@ -136,6 +164,9 @@ const devHost = {
   queue: (...paths: string[]) => host.queuePaths(...paths),
   drop: (...paths: string[]) => host.dropFiles(...paths),
   requestClose: () => host.requestClose(),
+  change: (...dirs: string[]) => {
+    if (app.bundleRoot !== null) host.changeBundle(app.bundleRoot, ...dirs);
+  },
   failWrites: (path: string, msg: string) => (msg ? host.writeErrors.set(path, msg) : host.writeErrors.delete(path)),
 };
 (window as unknown as { __devHost: typeof devHost }).__devHost = devHost;
@@ -146,4 +177,10 @@ function element(selector: string): HTMLElement {
   return el;
 }
 
-startApp({ tabs: element("#tabs"), app: element("#app"), status: element("#status") }, host);
+const app = startApp(
+  { tabs: element("#tabs"), tree: element("#tree"), app: element("#app"), status: element("#status") },
+  host,
+);
+
+const bundle = new URLSearchParams(location.search).get("bundle");
+if (bundle) void app.idle().then(() => app.openFolder(bundle));

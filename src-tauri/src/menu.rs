@@ -2,7 +2,7 @@
 //! window for Quit); all behaviour lives in the frontend.
 
 /// Item ids are the frontend's command names (`Command` in `src/app.ts`).
-const COMMANDS: [&str; 10] = [
+const COMMANDS: [&str; 13] = [
     "new",
     "open",
     "save",
@@ -13,6 +13,9 @@ const COMMANDS: [&str; 10] = [
     "frontmatter",
     "next",
     "previous",
+    "openFolder",
+    "closeFolder",
+    "toggleTree",
 ];
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -89,8 +92,10 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
         &[
             &item("new", "New…", "CmdOrCtrl+N")?,
             &item("open", "Open…", "CmdOrCtrl+O")?,
+            &item("openFolder", "Open Folder…", "CmdOrCtrl+Shift+O")?,
             &item("save", "Save", "CmdOrCtrl+S")?,
             &item("close", "Close Tab", "CmdOrCtrl+W")?,
+            &MenuItem::with_id(app, "closeFolder", "Close Folder", true, None::<&str>)?,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -112,11 +117,10 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
         app,
         "View",
         true,
-        &[&item(
-            "frontmatter",
-            "Toggle Frontmatter",
-            "CmdOrCtrl+Shift+M",
-        )?],
+        &[
+            &item("frontmatter", "Toggle Frontmatter", "CmdOrCtrl+Shift+M")?,
+            &item("toggleTree", "Toggle File Tree", "CmdOrCtrl+Shift+E")?,
+        ],
     )?;
     let window = Submenu::with_items(
         app,
@@ -150,6 +154,9 @@ mod tests {
             "frontmatter",
             "next",
             "previous",
+            "openFolder",
+            "closeFolder",
+            "toggleTree",
         ] {
             assert!(
                 matches!(action_for(id), Some(MenuAction::Emit(c)) if c == id),

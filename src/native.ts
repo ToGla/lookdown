@@ -5,6 +5,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl as openExternal } from "@tauri-apps/plugin-opener";
 
+import type { DirEntry } from "./bundle/tree";
+
 /** Drains the paths waiting to be opened (startup arguments, second instances). */
 export function takePaths(): Promise<string[]> {
   return invoke<string[]>("take_paths");
@@ -59,4 +61,25 @@ export function openUrl(url: string): Promise<void> {
 /** Creates an empty file; false when the path already exists (left untouched). */
 export function createFile(path: string): Promise<boolean> {
   return invoke<boolean>("create_file", { path });
+}
+
+/** Entries of a folder, unfiltered and unsorted. */
+export function listDir(path: string): Promise<DirEntry[]> {
+  return invoke<DirEntry[]>("list_dir", { path });
+}
+
+/** Watches `root` recursively; rejects when the watcher could not start. */
+export function watchBundle(root: string): Promise<void> {
+  return invoke("watch_bundle", { root });
+}
+
+export function unwatchBundle(): Promise<void> {
+  return invoke("unwatch_bundle");
+}
+
+/** Calls back with the folders whose contents changed under the watched root. */
+export function onBundleChanged(
+  cb: (change: { root: string; dirs: string[] }) => void,
+): Promise<() => void> {
+  return listen<{ root: string; dirs: string[] }>("bundle-changed", (event) => cb(event.payload));
 }

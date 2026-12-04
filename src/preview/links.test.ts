@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOpenableUrl, linkUrlAt } from "./links";
+import { followableUrl, isOpenableUrl, linkUrlAt } from "./links";
 import { at, mdState } from "./test-helpers";
 
 function urlIn(doc: string, needle: string): string | null {
@@ -72,5 +72,17 @@ describe("linkUrlAt www URLs", () => {
   it("maps a bare www. URL to https", () => {
     expect(urlIn("go www.example.com now", "example")).toBe("https://www.example.com");
     expect(isOpenableUrl(urlIn("go www.example.com now", "example")!)).toBe(true);
+  });
+});
+
+describe("followableUrl", () => {
+  it("local .md links are followable, others are not", () => {
+    expect(followableUrl("notes.md")).toBe(true);
+    expect(followableUrl("/tables/users.MD#cols")).toBe(true);
+    expect(followableUrl("C:\\x\\a.md")).toBe(true);
+    expect(followableUrl("https://x.dev/a.md")).toBe(true); // web, via isOpenableUrl
+    expect(followableUrl("image.png")).toBe(false);
+    expect(followableUrl("ftp://x/a.md")).toBe(false);
+    expect(followableUrl("")).toBe(false);
   });
 });

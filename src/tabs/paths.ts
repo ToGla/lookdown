@@ -62,6 +62,14 @@ export function parentPath(path: string): string {
   return join(p, p.segs.slice(0, -1));
 }
 
+/** Parent directory keeping the path's own separators; a root stays `C:\\` or `/`. */
+export function parentDir(path: string): string {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  if (cut < 0) return "";
+  const head = path.slice(0, cut);
+  return head === "" || /^[A-Za-z]:$/.test(head) ? path.slice(0, cut + 1) : head;
+}
+
 /** Index just past the last `/` or `\` (0 when there is none). */
 function nameStart(path: string): number {
   return Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
@@ -78,4 +86,28 @@ export function withMarkdownExtension(path: string): string {
 /** Where the new-file dialog starts: `untitled.md` beside the active file. */
 export function newFileDefaultPath(activePath: string | null): string {
   return activePath === null ? "untitled.md" : `${activePath.slice(0, nameStart(activePath))}untitled.md`;
+}
+
+function separatorOf(dir: string): string {
+  return dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
+}
+
+/** `name` inside `dir`, joined with the separator `dir` already uses. */
+export function childPath(dir: string, name: string): string {
+  const sep = separatorOf(dir);
+  return /[\\/]$/.test(dir) ? `${dir}${name}` : `${dir}${sep}${name}`;
+}
+
+/** `relative` against directory `base`, dots collapsed, in `base`'s separator. */
+export function resolvePath(base: string, relative: string): string {
+  const p = parse(childPath(base, relative));
+  const joined = join(p, p.segs);
+  return separatorOf(base) === "\\" ? joined.split("/").join("\\") : joined;
+}
+
+/** True for `root` itself and anything below it, compared by whole segments. */
+export function isInside(path: string, root: string, caseInsensitive: boolean): boolean {
+  const p = pathKey(path, caseInsensitive);
+  const r = pathKey(root, caseInsensitive);
+  return p === r || p.startsWith(r.endsWith("/") ? r : `${r}/`);
 }

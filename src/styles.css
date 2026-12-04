@@ -14,6 +14,20 @@ body {
   flex-direction: column;
 }
 
+/* Tabs on top, then the tree beside the editor column. */
+#main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+#pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
 #app {
   flex: 1;
   min-height: 0;
@@ -109,6 +123,8 @@ body {
 .ld-empty {
   height: 100%;
   display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
   align-items: center;
   justify-content: center;
   padding: 1rem;
@@ -118,6 +134,131 @@ body {
 }
 .ld-empty[hidden] {
   display: none;
+}
+.ld-empty p {
+  margin: 0;
+}
+.ld-empty-reopen {
+  font: inherit;
+}
+.ld-empty-reopen[hidden] {
+  display: none;
+}
+
+/* File tree: a fixed column beside the editor. */
+.ld-tree {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 14rem;
+  font-size: 0.8125rem;
+  border-right: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  background: color-mix(in srgb, currentColor 4%, Canvas);
+}
+.ld-tree[hidden] {
+  display: none;
+}
+.ld-tree button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: default;
+}
+.ld-tree-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0.4rem 0.25rem 0.4rem 0.75rem;
+  font-weight: 600;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.ld-tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ld-tree-close,
+.ld-tree-add {
+  padding: 0 0.4rem;
+  border-radius: 3px;
+  line-height: 1.4;
+}
+.ld-tree-close {
+  opacity: 0.6;
+}
+.ld-tree-close:hover {
+  opacity: 1;
+}
+.ld-tree-close:hover,
+.ld-tree-add:hover,
+.ld-tree-item:hover,
+.ld-tree-new:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.ld-tree-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.25rem 0;
+}
+.ld-tree-row {
+  display: flex;
+  align-items: center;
+}
+.ld-tree-item {
+  flex: 1;
+  min-width: 0;
+  padding: 0.2rem 0.5rem;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 3px;
+}
+.ld-tree-item[aria-current="true"] {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-weight: 600;
+}
+.ld-tree-add {
+  flex: none;
+  opacity: 0;
+}
+.ld-tree-row:hover .ld-tree-add,
+.ld-tree-add:focus-visible {
+  opacity: 0.7;
+}
+.ld-tree-input {
+  box-sizing: border-box;
+  width: calc(100% - 1rem);
+  margin: 0.15rem 0.5rem;
+  font: inherit;
+}
+.ld-tree-new {
+  flex: none;
+  padding: 0.4rem 0.75rem;
+  text-align: left;
+  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+/* Above the editor: the active concept's OKF type, title and description. */
+.ld-okf {
+  flex: none;
+  padding: 0.4rem 1rem;
+  font-size: 0.875rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.ld-okf[hidden] {
+  display: none;
+}
+.ld-okf-type {
+  font-weight: 600;
+}
+.ld-okf-description {
+  margin-top: 0.15rem;
+  color: color-mix(in srgb, currentColor 55%, transparent);
 }
 
 /* Above the editor: the active tab's file changed or vanished on disk. */

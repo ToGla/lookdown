@@ -8,6 +8,7 @@ import { frontmatterShown } from "./preview/frontmatter-state";
 import { previewConfig } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { FakeHost } from "./test-host";
+import { pathKey } from "./tabs/paths";
 import { emptyText } from "./ui/empty";
 
 // Spied on, so tests can check an open table menu is closed when the shown tab changes.
@@ -121,7 +122,7 @@ describe("startup and the empty window", () => {
     await app.start();
     expect(app.tabs).toHaveLength(0);
     expect(host.title).toBe("lookdown");
-    expect(ui.model).toEqual({ tabs: [], activeId: null, bar: null });
+    expect(ui.model).toEqual({ tabs: [], activeId: null, bar: null, tree: null, header: null, reopen: null });
     expect(ui.views).toHaveLength(0);
   });
 
@@ -358,7 +359,7 @@ describe("closing", () => {
     expect(first.destroyed).toBe(true);
     expect(app.tabs).toHaveLength(0);
     expect(host.title).toBe("lookdown");
-    expect(ui.model).toEqual({ tabs: [], activeId: null, bar: null });
+    expect(ui.model).toEqual({ tabs: [], activeId: null, bar: null, tree: null, header: null, reopen: null });
     await app.openPaths(["/docs/b.md"]);
     expect(ui.views).toHaveLength(2);
     expect(ui.view.state.doc.toString()).toBe("bravo\n");
@@ -682,7 +683,7 @@ describe("keyCommand", () => {
     expect(keyCommand(key("o"), false)).toBeNull();
     expect(keyCommand(key("s", { ctrlKey: true, shiftKey: true }), false)).toBeNull();
     expect(keyCommand(key("s", { metaKey: true }), false)).toBeNull();
-    expect(keyCommand(key("o", { ctrlKey: true, shiftKey: true }), false)).toBeNull();
+    expect(keyCommand(key("s", { ctrlKey: true, shiftKey: true }), false)).toBeNull();
     expect(keyCommand(key("o", { ctrlKey: true, altKey: true }), false)).toBeNull();
     expect(keyCommand(key("Tab"), false)).toBeNull();
     expect(keyCommand(key("PageDown"), false)).toBeNull();
@@ -1312,5 +1313,415 @@ describe("final fixes: reloading the page", () => {
     expect(await host.requestClose()).toBe(true);
     expect(ui.unsavedCalls).toEqual([true, false]);
     expect(app.active!.doc.isDirty()).toBe(true);
+  });
+});
+
+describe("bundle", () => {
+  const key = (k: string, mods: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) => ({
+    key: k,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    ...mods,
+  });
+  const labels = () => (ui.model.tree?.nodes ?? []).map((n) => n.label);
+
+  beforeEach(() => {
+    host.setFile("/b/one.md", "1");
+    host.setFile("/b/sub/two.md", "2");
+    host.setFile("/b/note.txt", "x");
+  });
+
+  test("keys map to folder commands", () => {
+    expect(keyCommand(key("O", { shiftKey: true, metaKey: true }), true)).toBe("openFolder");
+    expect(keyCommand(key("E", { shiftKey: true, ctrlKey: true }), false)).toBe("toggleTree");
+    expect(isCommand("closeFolder")).toBe(true);
+  });
+
+  test("openFolder lists the root, watches it and saves it", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    expect(ui.model.tree?.rootName).toBe("b");
+    expect(labels()).toEqual(["sub", "one"]);
+    expect(host.watching).toBe("/b");
+    expect(host.settings.get("lastBundle")).toBe("/b");
+    expect(app.bundleRoot).toBe("/b");
+  });
+
+  test("openFolder on a missing folder shows a status and opens nothing", async () => {
+    await app.start();
+    await app.openFolder("/nope");
+    expect(ui.statusLine).toMatch(/^Could not open folder \/nope: /);
+    expect(ui.model.tree).toBeNull();
+    expect(host.watching).toBeNull();
+    expect(host.settings.has("lastBundle")).toBe(false);
+  });
+
+  test("watcher failure keeps the tree with a status", async () => {
+    await app.start();
+    host.watchError = "x";
+    await app.openFolder("/b");
+    expect(ui.model.tree).not.toBeNull();
+    expect(ui.statusLine).toBe("Live folder updates are off: x");
+  });
+
+  test("run(openFolder) uses the picker; cancel does nothing", async () => {
+    await app.start();
+    await app.run("openFolder");
+    expect(ui.model.tree).toBeNull();
+    host.folderPicks = ["/b"];
+    await app.run("openFolder");
+    expect(app.bundleRoot).toBe("/b");
+  });
+
+  test("a failing picker shows a status", async () => {
+    await app.start();
+    host.pickFolder = async () => {
+      throw new Error("boom");
+    };
+    await app.run("openFolder");
+    expect(ui.statusLine).toBe("Could not show the folder dialog: boom");
+  });
+
+  test("opening another folder replaces the tree and keeps tabs", async () => {
+    host.setFile("/c/other.md", "o");
+    await app.start();
+    await app.openPaths(["/docs/a.md"]);
+    await app.openFolder("/b");
+    await app.openFolder("/c");
+    expect(labels()).toEqual(["other"]);
+    expect(host.watching).toBe("/c");
+    expect(host.settings.get("lastBundle")).toBe("/c");
+    expect(paths()).toEqual(["/docs/a.md"]);
+  });
+
+  test("closeFolder stops watching, forgets lastBundle, keeps tabs", async () => {
+    await app.start();
+    await app.openPaths(["/docs/a.md"]);
+    await app.openFolder("/b");
+    await app.closeFolder();
+    expect(ui.model.tree).toBeNull();
+    expect(host.watching).toBeNull();
+    expect(host.settings.has("lastBundle")).toBe(false);
+    expect(app.bundleRoot).toBeNull();
+    expect(paths()).toEqual(["/docs/a.md"]);
+  });
+
+  test("a failed openFolder keeps the current bundle", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    await app.openFolder("/nope");
+    expect(ui.statusLine).toMatch(/^Could not open folder \/nope: /);
+    expect(ui.model.tree?.rootName).toBe("b");
+    expect(app.bundleRoot).toBe("/b");
+    expect(host.settings.get("lastBundle")).toBe("/b");
+    expect(host.watching).toBe("/b");
+  });
+
+  test("closeFolder during a pending openFolder wins", async () => {
+    await app.start();
+    const real = host.listDir.bind(host);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    host.listDir = async (p) => {
+      await gate;
+      return real(p);
+    };
+    const opening = app.openFolder("/b");
+    await app.closeFolder();
+    release();
+    await opening;
+    expect(ui.model.tree).toBeNull();
+    expect(app.bundleRoot).toBeNull();
+    expect(host.watching).toBeNull();
+    expect(host.settings.has("lastBundle")).toBe(false);
+  });
+
+  test("of overlapping openFolder calls the last wins", async () => {
+    host.setFile("/a/x.md", "x");
+    await app.start();
+    const real = host.listDir.bind(host);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    host.listDir = async (p) => {
+      if (p === "/a") await gate;
+      return real(p);
+    };
+    const first = app.openFolder("/a");
+    await app.openFolder("/b");
+    release();
+    await first;
+    expect(ui.model.tree?.rootName).toBe("b");
+    expect(host.watching).toBe("/b");
+    expect(host.settings.get("lastBundle")).toBe("/b");
+  });
+
+  test("toggleDir lists and expands a folder", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    const sub = () => ui.model.tree!.nodes.find((n) => n.label === "sub")!;
+    expect(sub().expanded).toBe(false);
+    await app.toggleDir("/b/sub");
+    expect(host.calls).toContain("listDir /b/sub");
+    expect(sub().expanded).toBe(true);
+    expect(sub().children.map((c) => c.label)).toEqual(["two"]);
+    await app.toggleDir("/b/sub");
+    expect(sub().expanded).toBe(false);
+  });
+
+  test("bundle-changed re-lists only loaded changed folders", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    host.setFile("/b/new.md", "n");
+    await vi.waitFor(() => expect(labels()).toContain("new"));
+    host.calls.length = 0;
+    host.changeBundle("/b", "/b/sub");
+    await Promise.resolve();
+    expect(host.calls.filter((c) => c.startsWith("listDir"))).toEqual([]);
+  });
+
+  test("bundle-changed for another root is ignored", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    host.calls.length = 0;
+    host.changeBundle("/other", "/other");
+    await Promise.resolve();
+    expect(host.calls).toEqual([]);
+  });
+
+  test("bundle-changed matches folders case-insensitively on Windows", async () => {
+    host.caseInsensitivePaths = true;
+    app = new App(host, ui);
+    await app.start();
+    await app.openFolder("/b");
+    host.setFile("/b/more.md", "m");
+    host.calls.length = 0;
+    host.changeBundle("/B", "/B");
+    await vi.waitFor(() => expect(host.calls).toContain("listDir /b"));
+    expect(labels()).toContain("more");
+  });
+
+  test("focus re-lists loaded folders", async () => {
+    await app.start();
+    host.watchError = "x";
+    await app.openFolder("/b");
+    host.setFile("/b/late.md", "l");
+    host.focus();
+    await vi.waitFor(() => expect(labels()).toContain("late"));
+  });
+
+  test("a vanished subfolder re-lists its parent without a status", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    await app.toggleDir("/b/sub");
+    host.deleteFile("/b/sub/two.md");
+    ui.statuses.length = 0;
+    host.changeBundle("/b", "/b/sub");
+    await vi.waitFor(() => expect(labels()).toEqual(["one"]));
+    expect(ui.statuses).toEqual([]);
+  });
+
+  test("toggleTree flips hidden and saves treeHidden", async () => {
+    await app.start();
+    await app.run("toggleTree");
+    expect(host.settings.has("treeHidden")).toBe(false);
+    await app.openFolder("/b");
+    expect(ui.model.tree?.hidden).toBe(false);
+    await app.run("toggleTree");
+    expect(ui.model.tree?.hidden).toBe(true);
+    expect(host.settings.get("treeHidden")).toBe("1");
+    await app.run("toggleTree");
+    expect(ui.model.tree?.hidden).toBe(false);
+    expect(host.settings.has("treeHidden")).toBe(false);
+  });
+
+  test("a saved treeHidden applies on the next openFolder", async () => {
+    host.settings.set("treeHidden", "1");
+    await app.start();
+    await app.openFolder("/b");
+    expect(ui.model.tree?.hidden).toBe(true);
+  });
+
+  test("the active tab's path is tree.activePath", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    expect(ui.model.tree?.activePath).toBeNull();
+    await app.openPaths(["/b/one.md"]);
+    expect(ui.model.tree?.activePath).toBe("/b/one.md");
+  });
+
+  test("the active highlight key ignores case on a case-insensitive host", async () => {
+    host.caseInsensitivePaths = true;
+    app = new App(host, ui);
+    await app.start();
+    await app.openFolder("/b");
+    host.setFile("/B/ONE.md", "x");
+    await app.openPaths(["/B/ONE.md"]);
+    const t = ui.model.tree;
+    expect(t?.caseInsensitive).toBe(true);
+    expect(t?.activeKey).toBe(pathKey("/b/one.md", true));
+    expect(t?.activeKey).toBe(pathKey(t?.nodes.find((n) => !n.isDir)?.path ?? "", true));
+  });
+
+  test("a filesystem root as the bundle is named by its path", async () => {
+    host.setFile("/x.md", "x");
+    await app.start();
+    await app.openFolder("/");
+    expect(ui.model.tree?.rootName).toBe("/");
+  });
+
+  test("opening a file from the queue keeps the tree", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    host.queuePaths("/docs/a.md");
+    await app.idle();
+    expect(paths()).toEqual(["/docs/a.md"]);
+    expect(ui.model.tree).not.toBeNull();
+  });
+
+  test("start does not touch bundles when files are queued", async () => {
+    host.queued = ["/docs/a.md"];
+    await app.start();
+    expect(host.calls.some((c) => c.startsWith("listDir") || c.startsWith("watchBundle"))).toBe(false);
+  });
+
+  describe("concepts", () => {
+    beforeEach(() => {
+      host.setFile("/b/n/x.md", "x");
+      host.setFile("/b/tables/t.md", "t");
+    });
+
+    test("newConcept creates, expands, opens", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.newConcept("/b/n", "idea");
+      expect(host.files.get("/b/n/idea.md")).toEqual(new Uint8Array());
+      expect(activePath()).toBe("/b/n/idea.md");
+      const n = ui.model.tree!.nodes.find((x) => x.path === "/b/n")!;
+      expect(n.expanded).toBe(true);
+      expect(n.children.map((c) => c.label)).toContain("idea");
+    });
+
+    test("newConcept on an existing name does nothing but say so", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      host.setFile("/b/n/idea.md", "keep");
+      await app.newConcept("/b/n", "idea");
+      expect(ui.statusLine).toBe("idea.md already exists.");
+      expect(app.tabs.length).toBe(0);
+      expect(host.writes.length).toBe(0);
+      expect(new TextDecoder().decode(host.files.get("/b/n/idea.md"))).toBe("keep");
+    });
+
+    test("newConcept with a separator shows the rule", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.newConcept("/b/n", "a/b");
+      expect(ui.statusLine).toBe("A name can't contain / or \\.");
+      await app.newConcept("/b/n", "  ");
+      expect(host.calls.some((c) => c.startsWith("createFile"))).toBe(false);
+    });
+
+    test("newConcept reports a create failure", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      host.createErrors.set("/b/n/idea.md", "denied");
+      await app.newConcept("/b/n", "idea");
+      expect(ui.statusLine).toBe("Could not create /b/n/idea.md: denied");
+      expect(app.tabs.length).toBe(0);
+    });
+
+    test("followLink sends web URLs to host.openUrl", async () => {
+      await app.start();
+      await app.openPaths(["/b/one.md"]);
+      await app.followLink(app.active!, "https://x.dev");
+      expect(host.opened).toEqual(["https://x.dev"]);
+    });
+
+    test("followLink opens a relative .md link in a tab", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.openPaths(["/b/one.md"]);
+      await app.followLink(app.active!, "sub/two.md");
+      expect(activePath()).toBe("/b/sub/two.md");
+    });
+
+    test("followLink focuses an already open file", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.openPaths(["/b/sub/two.md", "/b/one.md"]);
+      await app.followLink(app.active!, "sub/two.md");
+      expect(activePath()).toBe("/b/sub/two.md");
+      expect(app.tabs.length).toBe(2);
+    });
+
+    test("followLink on a missing file shows No such file", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.openPaths(["/b/tables/t.md"]);
+      await app.followLink(app.active!, "gone.md");
+      expect(ui.statusLine).toBe("No such file: /b/tables/gone.md");
+      expect(app.tabs.length).toBe(1);
+    });
+
+    test("followLink with / outside a bundle does nothing", async () => {
+      await app.start();
+      await app.openPaths(["/b/one.md"]);
+      const before = ui.statuses.length;
+      await app.followLink(app.active!, "/sub/two.md");
+      expect(ui.statuses.length).toBe(before);
+      expect(app.tabs.length).toBe(1);
+    });
+
+    test("header shows for a concept and updates on edit", async () => {
+      host.setFile("/b/m.md", "---\ntype: Metric\ntitle: T\n---\nbody\n");
+      await app.start();
+      await app.openPaths(["/b/m.md"]);
+      expect(ui.model.header).toMatchObject({ type: "Metric", title: "T" });
+      const at = ui.view.state.doc.toString().indexOf("Metric");
+      ui.view.dispatch({ changes: { from: at, to: at + 6, insert: "Table" } });
+      expect(ui.model.header?.type).toBe("Table");
+      await app.openPaths(["/b/one.md"]);
+      expect(ui.model.header).toBeNull();
+    });
+  });
+
+  describe("reopen offer", () => {
+    beforeEach(() => host.settings.set("lastBundle", "/b"));
+
+    test("appears after start when nothing is open", async () => {
+      await app.start();
+      expect(ui.model.reopen).toBe("b");
+      expect(host.watching).toBeNull();
+      expect(ui.model.tree).toBeNull();
+    });
+
+    test("a drive or filesystem root is named by its path", async () => {
+      host.settings.set("lastBundle", "/");
+      await app.start();
+      expect(ui.model.reopen).toBe("/");
+    });
+
+    test("is not checked when files were queued", async () => {
+      host.queued = ["/docs/a.md"];
+      await app.start();
+      expect(host.calls.some((c) => c.startsWith("listDir"))).toBe(false);
+      expect(ui.model.reopen).toBeNull();
+    });
+
+    test("a missing last bundle is forgotten", async () => {
+      host.settings.set("lastBundle", "/gone");
+      await app.start();
+      expect(ui.model.reopen).toBeNull();
+      expect(host.settings.has("lastBundle")).toBe(false);
+    });
+
+    test("reopenBundle opens it", async () => {
+      await app.start();
+      await app.reopenBundle();
+      expect(ui.model.tree?.rootName).toBe("b");
+      expect(ui.model.reopen).toBeNull();
+    });
   });
 });
