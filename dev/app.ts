@@ -65,6 +65,23 @@ class BrowserHost extends FakeHost {
     return answer && answer.trim() !== "" ? answer.trim() : null;
   }
 
+  override loadSetting(key: string): string | null {
+    try {
+      return localStorage.getItem(`lookdown.${key}`);
+    } catch {
+      return null;
+    }
+  }
+
+  override saveSetting(key: string, value: string | null): void {
+    try {
+      if (value === null) localStorage.removeItem(`lookdown.${key}`);
+      else localStorage.setItem(`lookdown.${key}`, value);
+    } catch {
+      // storage unavailable: not remembered
+    }
+  }
+
   override ask(message: string, buttons: [string, string, string?]): Promise<0 | 1 | 2> {
     this.asked.push({ message, buttons });
     return askDialog(message, buttons);
