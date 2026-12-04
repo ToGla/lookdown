@@ -83,11 +83,6 @@ export function withMarkdownExtension(path: string): string {
   return path.indexOf(".", nameStart(path) + 1) === -1 ? `${path}.md` : path;
 }
 
-/** Where the new-file dialog starts: `untitled.md` beside the active file. */
-export function newFileDefaultPath(activePath: string | null): string {
-  return activePath === null ? "untitled.md" : `${activePath.slice(0, nameStart(activePath))}untitled.md`;
-}
-
 function separatorOf(dir: string): string {
   return dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
 }

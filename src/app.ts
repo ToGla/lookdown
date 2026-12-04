@@ -15,11 +15,11 @@ import { insertTable } from "./preview/table-edit";
 import { resolveConceptLink } from "./bundle/links";
 import { type OkfHeader, okfHeader } from "./bundle/okf";
 import { BundleTree, type TreeNode, conceptFileName } from "./bundle/tree";
-import { isOpenableUrl } from "./preview/links";
+import { isLocalMarkdownLink, isOpenableUrl } from "./preview/links";
 import type { Host } from "./host";
 import { closeAll } from "./tabs/closing";
 import { type Stamp, compareStamp, diskAction, needsOverwriteConfirm } from "./tabs/disk";
-import { baseName, childPath, newFileDefaultPath, parentDir, pathKey, withMarkdownExtension } from "./tabs/paths";
+import { baseName, childPath, parentDir, pathKey } from "./tabs/paths";
 import { Workspace } from "./tabs/workspace";
 import { type BarAction, type BarModel, barModel, createDiskBar } from "./ui/diskbar";
 import { createEmptyPage } from "./ui/empty";
@@ -41,7 +41,10 @@ export interface PendingDisk {
 
 export interface Tab {
   id: number;
-  path: string;
+  /** Null for an Untitled tab, which has no file yet. */
+  path: string | null;
+  /** The Untitled number (1 for "Untitled"); set exactly when `path` is null. */
+  untitled?: number;
   doc: OpenDocument;
   /** The tab's editor state; while the tab is shown, the view's state is newer. */
   state: EditorState;
@@ -312,6 +315,10 @@ export class App {
       }
       return;
     }
+    if (tab.path === null) {
+      if (isLocalMarkdownLink(url)) this.ui.status("Save this file first to follow relative links.");
+      return;
+    }
     const path = resolveConceptLink(tab.path, url, this.bundleRoot, this.host.caseInsensitivePaths);
     if (path === null) return;
     let stamp: Stamp | null;
@@ -352,7 +359,8 @@ export class App {
   async run(command: Command): Promise<void> {
     switch (command) {
       case "new":
-        return this.newFile();
+        this.newUntitled();
+        return;
       case "open": {
         let paths: string[];
         try {
@@ -506,30 +514,12 @@ export class App {
     if (this.tree === tree) this.refresh();
   }
 
-  /**
-   * Ask where to put a new file, create it empty (never overwriting) and open
-   * it like any other file. An existing file is opened unchanged.
-   */
-  private async newFile(): Promise<void> {
-    let picked: string | null;
-    try {
-      picked = await this.host.pickNewFile(newFileDefaultPath(this.workspace.active?.path ?? null));
-    } catch (error) {
-      this.ui.status(`Could not show the save dialog: ${errorText(error)}`);
-      return;
-    }
-    if (picked === null) return;
-    const path = withMarkdownExtension(picked);
-    let created: boolean;
-    try {
-      created = await this.host.createFile(path);
-    } catch (error) {
-      this.ui.status(`Could not create ${path}: ${errorText(error)}`);
-      return;
-    }
-    await this.openPaths([path]);
-    // After the open: it sets the status line itself.
-    if (!created && this.workspace.find(path)) this.ui.status(`${baseName(path)} already exists; opened it.`);
+  /** A tab with no file yet; its first save asks for a path. */
+  private newUntitled(): void {
+    const tab = this.newTab(null, OpenDocument.untitled(), null);
+    tab.untitled = this.workspace.nextUntitled();
+    this.workspace.add(tab);
+    this.sync();
   }
 
   /** Close a tab; an unsaved one asks Save / Don't save / Cancel first. */
@@ -602,6 +592,7 @@ export class App {
     this.checking = true;
     try {
       for (const tab of [...this.workspace.tabs]) {
+        if (tab.path === null) continue;
         try {
           await this.checkTab(tab);
         } catch {
@@ -616,12 +607,14 @@ export class App {
 
   private async saveNow(tab: Tab): Promise<boolean> {
     const name = () => this.workspace.label(tab);
+    const path = tab.path;
+    if (path === null) return false; // save-as arrives with the next task
     try {
       if (!tab.doc.isDirty()) return true;
       let now: Stamp | null = null;
       let unknown = false;
       try {
-        now = await this.host.fileStamp(tab.path);
+        now = await this.host.fileStamp(path);
       } catch {
         // Not "missing": the disk state is unknown, so the user decides.
         unknown = true;
@@ -634,7 +627,7 @@ export class App {
       const result = await tab.doc.save((path, bytes) => this.host.writeFile(path, bytes));
       if (result === "saved") {
         this.updateTab(tab, frontmatterSaved);
-        tab.stamp = await this.host.fileStamp(tab.path).catch(() => tab.stamp);
+        tab.stamp = await this.host.fileStamp(path).catch(() => tab.stamp);
         tab.dismissed = null;
         tab.pending = null;
         tab.unreadable = null;
@@ -651,10 +644,12 @@ export class App {
 
   private async checkTab(tab: Tab): Promise<void> {
     if (tab.saving > 0) return;
+    const path = tab.path;
+    if (path === null) return;
     const gen = tab.saveGen;
     // A save started (and maybe finished) or the tab closed during an await.
     const stale = () => tab.saving > 0 || tab.saveGen !== gen || !this.isOpen(tab);
-    const now = await this.host.fileStamp(tab.path);
+    const now = await this.host.fileStamp(path);
     if (stale()) return;
     const action = diskAction(compareStamp(tab.stamp, now), tab.doc.isDirty(), tab.dismissed, now);
     switch (action) {
@@ -673,7 +668,7 @@ export class App {
         return;
       case "reload": {
         if (sameStamp(tab.unreadable, now)) return;
-        const bytes = await this.host.readFile(tab.path);
+        const bytes = await this.host.readFile(path);
         if (stale() || tab.doc.isDirty()) return;
         const result = tab.doc.reload(bytes);
         if ("busy" in result) return;
@@ -729,11 +724,13 @@ export class App {
   /** "Reload (discard your changes)": the disk text in a fresh state, no undo back. */
   private async reloadDiscarding(tab: Tab): Promise<void> {
     const name = this.workspace.label(tab);
+    const path = tab.path;
+    if (path === null) return;
     let now: Stamp | null;
     let bytes: Uint8Array;
     try {
-      now = await this.host.fileStamp(tab.path);
-      bytes = await this.host.readFile(tab.path);
+      now = await this.host.fileStamp(path);
+      bytes = await this.host.readFile(path);
     } catch (error) {
       this.ui.status(`Could not reload ${name}: ${errorText(error)}`);
       return;
@@ -851,7 +848,7 @@ export class App {
     this.sync();
   }
 
-  private newTab(path: string, doc: OpenDocument, stamp: Stamp | null): Tab {
+  private newTab(path: string | null, doc: OpenDocument, stamp: Stamp | null): Tab {
     const tab = {
       id: this.nextId++,
       path,
@@ -930,7 +927,7 @@ export class App {
         rootName: folderName(this.tree.root),
         nodes: this.tree.nodes(),
         activePath: active?.path ?? null,
-        activeKey: active ? pathKey(active.path, this.host.caseInsensitivePaths) : null,
+        activeKey: active?.path != null ? pathKey(active.path, this.host.caseInsensitivePaths) : null,
         caseInsensitive: this.host.caseInsensitivePaths,
         hidden: this.treeHidden,
       },

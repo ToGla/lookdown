@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { baseName, childPath, parentDir, isInside, newFileDefaultPath, parentName, pathKey, resolvePath, withMarkdownExtension } from "./paths";
+import { baseName, childPath, parentDir, isInside, parentName, pathKey, resolvePath, withMarkdownExtension } from "./paths";
 
 describe("pathKey", () => {
   it("matches equivalent Windows spellings when case-insensitive", () => {
@@ -46,16 +46,6 @@ describe("withMarkdownExtension", () => {
   test("keeps any existing extension", () => {
     for (const p of ["/p/idea.md", "/p/idea.markdown", "/p/idea.txt", "C:\\p\\idea.md"])
       expect(withMarkdownExtension(p)).toBe(p);
-  });
-});
-
-describe("newFileDefaultPath", () => {
-  test("without a tab it is just the default name", () => {
-    expect(newFileDefaultPath(null)).toBe("untitled.md");
-  });
-  test("default path keeps native separators", () => {
-    expect(newFileDefaultPath("/docs/a.md")).toBe("/docs/untitled.md");
-    expect(newFileDefaultPath("C:\\notes\\a.md")).toBe("C:\\notes\\untitled.md");
   });
 });
 
