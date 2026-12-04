@@ -5,15 +5,28 @@ export function emptyText(isMac: boolean): string {
   return `Create a file with ${mod}N, open one with ${mod}O, or drop one here.`;
 }
 
-export function createEmptyPage(parent: HTMLElement, isMac: boolean): { show(visible: boolean): void } {
+export function createEmptyPage(
+  parent: HTMLElement,
+  isMac: boolean,
+  reopen: () => void,
+): { show(visible: boolean, reopenName: string | null): void } {
   const page = document.createElement("div");
   page.className = "ld-empty";
-  page.textContent = emptyText(isMac);
+  const text = document.createElement("p");
+  text.textContent = emptyText(isMac);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ld-empty-reopen";
+  button.hidden = true;
+  button.addEventListener("click", reopen);
+  page.append(text, button);
   page.hidden = true;
   parent.append(page);
   return {
-    show(visible) {
+    show(visible, reopenName) {
       page.hidden = !visible;
+      button.hidden = reopenName === null;
+      if (reopenName !== null) button.textContent = `Reopen ${reopenName}`;
     },
   };
 }

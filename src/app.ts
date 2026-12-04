@@ -23,6 +23,8 @@ import { baseName, childPath, newFileDefaultPath, pathKey, parentPath, withMarkd
 import { Workspace } from "./tabs/workspace";
 import { type BarAction, type BarModel, barModel, createDiskBar } from "./ui/diskbar";
 import { createEmptyPage } from "./ui/empty";
+import { createOkfHeader } from "./ui/okf-header";
+import { createTree } from "./ui/tree";
 import { type TabModel, createTabBar } from "./ui/tabbar";
 
 /** How often open files are checked for changes on disk. */
@@ -962,19 +964,34 @@ function editorPort(parent: HTMLElement, state: EditorState): ViewPort {
   };
 }
 
-export function startApp(root: { tabs: HTMLElement; app: HTMLElement; status: HTMLElement }, host: Host): void {
-  const empty = createEmptyPage(root.app, host.isMac);
+export function startApp(
+  root: { tabs: HTMLElement; tree: HTMLElement; app: HTMLElement; status: HTMLElement },
+  host: Host,
+): App {
+  const empty = createEmptyPage(root.app, host.isMac, () => void app.reopenBundle());
+  const tree = createTree(root.tree, {
+    toggle: (dir) => void app.toggleDir(dir),
+    open: (path) => void app.openPaths([path]),
+    create: (dir, name) => {
+      const target = dir || app.bundleRoot;
+      if (target) void app.newConcept(target, name);
+    },
+    close: () => void app.closeFolder(),
+  });
   const tabBar = createTabBar(root.tabs, {
     select: (id) => app.select(id),
     close: (id) => void app.closeTab(id),
   });
   const diskBar = createDiskBar(root.app, (action) => void app.barAction(action));
+  const okfHeader = createOkfHeader(root.app);
   const ui: AppUi = {
     createView: (state) => editorPort(root.app, state),
     render(model) {
       tabBar.render(model.tabs, model.activeId);
       diskBar.render(model.bar);
-      empty.show(model.tabs.length === 0);
+      tree.render(model.tree);
+      okfHeader.render(model.header);
+      empty.show(model.tabs.length === 0, model.reopen);
     },
     status(message) {
       root.status.textContent = message;
@@ -1010,4 +1027,5 @@ export function startApp(root: { tabs: HTMLElement; app: HTMLElement; status: HT
 
   ui.status("");
   void app.start();
+  return app;
 }

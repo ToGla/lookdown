@@ -1,5 +1,7 @@
 ---
 title: Frontmatter harness
+type: Reference
+description: A file with frontmatter, for the harness.
 tags: [draft, ideas]
 date: 2026-11-30
 authors:
