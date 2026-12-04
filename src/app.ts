@@ -650,6 +650,8 @@ export class App {
    */
   private async saveUntitled(tab: Tab): Promise<boolean> {
     const name = this.workspace.label(tab);
+    // The dialog must open for a tab the user can see (window close, quit).
+    if (this.isOpen(tab) && this.active !== tab) this.select(tab.id);
     try {
       let picked: string | null;
       try {
@@ -662,6 +664,10 @@ export class App {
       // Cancelled, or the tab was closed while the dialog was open.
       if (picked === null || !this.isOpen(tab)) return false;
       const path = withMarkdownExtension(picked);
+      if (this.workspace.find(path)) {
+        this.ui.status(`${baseName(path)} is open in another tab.`);
+        return false;
+      }
       // The dialog confirmed overwriting only the name it was given.
       if (path !== picked) {
         const exists = await this.host.fileStamp(path).then(
@@ -673,11 +679,7 @@ export class App {
           if (answer !== 0 || !this.isOpen(tab)) return false;
         }
       }
-      const other = this.workspace.find(path);
-      if (other) {
-        this.ui.status(`${baseName(path)} is open in another tab.`);
-        return false;
-      }
+      if (!this.isOpen(tab)) return false;
       await tab.doc.saveAs(path, (target, bytes) => this.host.writeFile(target, bytes));
       tab.path = path;
       tab.untitled = undefined;

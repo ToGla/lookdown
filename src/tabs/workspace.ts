@@ -70,7 +70,7 @@ export class Workspace<T extends TabInfo> {
   }
 
   label(tab: T): string {
-    if (tab.path === null) return tab.untitled === 1 ? "Untitled" : `Untitled ${tab.untitled}`;
+    if (tab.path === null) return (tab.untitled ?? 1) === 1 ? "Untitled" : `Untitled ${tab.untitled}`;
     const path = tab.path;
     const fold = (s: string) => (this.caseInsensitive ? s.toLowerCase() : s);
     const name = baseName(path);

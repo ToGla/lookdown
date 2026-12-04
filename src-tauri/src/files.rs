@@ -86,7 +86,7 @@ pub fn write_file(path: String, contents: Vec<u8>) -> Result<(), String> {
     write_bytes(Path::new(&path), &contents)
 }
 
-/// Creates an empty file for "New file"; `false` when the path already
+/// Creates an empty file for the bundle's New concept action; `false` when the path already
 /// exists (never overwritten). Not gated by `check_local`: like `file_stamp`
 /// it only receives paths the user picked in a dialog.
 #[tauri::command(async)]

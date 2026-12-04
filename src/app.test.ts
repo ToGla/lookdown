@@ -697,6 +697,39 @@ describe("first save of an Untitled tab", () => {
     expect(host.writes).toHaveLength(0);
   });
 
+  test("window close: Save all opens each dialog with its own Untitled tab active", async () => {
+    await app.start();
+    await app.run("new");
+    type("one");
+    const first = app.active!;
+    await app.run("new");
+    type("two");
+    const second = app.active!;
+    await app.openPaths(["/docs/a.md"]);
+    const seen: (number | undefined)[] = [];
+    host.pickNewFile = async (defaultPath: string) => {
+      host.newDefaults.push(defaultPath);
+      seen.push(app.active?.id);
+      return `/p/${seen.length}.md`;
+    };
+    host.answers = [0];
+    expect(await host.requestClose()).toBe(true);
+    expect(seen).toEqual([first.id, second.id]);
+  });
+
+  test("a path open in another tab is refused before any Replace question", async () => {
+    await app.openPaths(["/docs/a.md"]);
+    await app.run("new");
+    type("x");
+    host.newPicks = ["/docs/a"];
+    host.answers = [0];
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("a.md is open in another tab.");
+    expect(host.asked).toHaveLength(0);
+    expect(host.writes).toHaveLength(0);
+    expect(host.text("/docs/a.md")).toBe("alpha\n");
+  });
+
   test("a tab closed while the dialog is open is not written", async () => {
     await app.run("new");
     type("x");
