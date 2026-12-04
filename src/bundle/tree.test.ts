@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BundleTree, visibleEntries } from "./tree";
+import { BundleTree, conceptFileName, visibleEntries } from "./tree";
 import { childPath } from "../tabs/paths";
 
 describe("visibleEntries", () => {
@@ -63,5 +63,15 @@ describe("BundleTree", () => {
     t.setEntries("C:\\Notes", [{ name: "a", isDir: true }]);
     t.setEntries("C:\\Notes\\a", []);
     expect(t.loadedAmong(["c:\\notes\\A"])).toEqual(["C:\\Notes\\a"]);
+  });
+});
+
+describe("conceptFileName", () => {
+  it("trims, adds .md, rejects empty and separators", () => {
+    expect(conceptFileName(" idea ")).toEqual({ name: "idea.md" });
+    expect(conceptFileName("a.md")).toEqual({ name: "a.md" });
+    expect(conceptFileName("  ")).toEqual({ error: "empty" });
+    expect(conceptFileName("x/y")).toEqual({ error: "separator" });
+    expect(conceptFileName("x\\y")).toEqual({ error: "separator" });
   });
 });

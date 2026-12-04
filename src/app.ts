@@ -12,11 +12,14 @@ import { frontmatterSaved, frontmatterShown, showFrontmatter, toggleFrontmatter 
 import { previewConfig, retryImages } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { insertTable } from "./preview/table-edit";
-import { BundleTree, type TreeNode } from "./bundle/tree";
+import { resolveConceptLink } from "./bundle/links";
+import { type OkfHeader, okfHeader } from "./bundle/okf";
+import { BundleTree, type TreeNode, conceptFileName } from "./bundle/tree";
+import { isOpenableUrl } from "./preview/links";
 import type { Host } from "./host";
 import { closeAll } from "./tabs/closing";
 import { type Stamp, compareStamp, diskAction, needsOverwriteConfirm } from "./tabs/disk";
-import { baseName, newFileDefaultPath, pathKey, parentPath, withMarkdownExtension } from "./tabs/paths";
+import { baseName, childPath, newFileDefaultPath, pathKey, parentPath, withMarkdownExtension } from "./tabs/paths";
 import { Workspace } from "./tabs/workspace";
 import { type BarAction, type BarModel, barModel, createDiskBar } from "./ui/diskbar";
 import { createEmptyPage } from "./ui/empty";
@@ -87,6 +90,10 @@ export interface AppModel {
   bar: BarModel | null;
   /** The open folder, if any. */
   tree: TreeModel | null;
+  /** OKF header fields of the active tab's concept. */
+  header: OkfHeader | null;
+  /** Folder name to offer reopening (empty page), or null. */
+  reopen: string | null;
 }
 
 /** What the controller needs from the page. */
@@ -187,6 +194,7 @@ export class App {
   private treeHidden = false;
   /** Bumped by every openFolder/closeFolder, so stale opens drop their result. */
   private bundleGen = 0;
+  private reopenName: string | null = null;
 
   constructor(
     private readonly host: Host,
@@ -230,7 +238,83 @@ export class App {
     });
     this.timer = setInterval(() => void this.checkDisk(), POLL_MS);
     this.refresh();
-    return this.drain();
+    return this.drain().then(() => this.checkReopen());
+  }
+
+  /** After the startup files: offer the last folder when nothing else is open. */
+  private async checkReopen(): Promise<void> {
+    const last = this.host.loadSetting("lastBundle");
+    if (last === null || this.stopped || this.tree || this.workspace.tabs.length > 0) return;
+    const gen = this.bundleGen;
+    try {
+      await this.host.listDir(last);
+    } catch {
+      this.host.saveSetting("lastBundle", null);
+      return;
+    }
+    if (this.stopped || this.tree || gen !== this.bundleGen || this.workspace.tabs.length > 0) return;
+    this.reopenName = baseName(last);
+    this.refresh();
+  }
+
+  async reopenBundle(): Promise<void> {
+    const last = this.host.loadSetting("lastBundle");
+    if (last !== null) await this.openFolder(last);
+  }
+
+  /** Create `<input>.md` in a folder (never overwriting), expand the folder and open the file. */
+  async newConcept(dir: string, input: string): Promise<void> {
+    const parsed = conceptFileName(input);
+    if ("error" in parsed) {
+      if (parsed.error === "separator") this.ui.status("A name can't contain / or \\.");
+      return;
+    }
+    const tree = this.tree;
+    const path = childPath(dir, parsed.name);
+    let created: boolean;
+    try {
+      created = await this.host.createFile(path);
+    } catch (error) {
+      this.ui.status(`Could not create ${path}: ${errorText(error)}`);
+      return;
+    }
+    if (!created) {
+      this.ui.status(`${parsed.name} already exists.`);
+      return;
+    }
+    if (tree && this.tree === tree) {
+      await this.relist(tree, [dir]);
+      if (this.tree === tree && tree.isLoaded(dir)) {
+        tree.setExpanded(dir, true);
+        this.refresh();
+      }
+    }
+    await this.openPaths([path]);
+  }
+
+  /** Follow a link clicked in a tab: web and mail to the host, `.md` links to a tab. */
+  async followLink(tab: Tab, url: string): Promise<void> {
+    if (isOpenableUrl(url)) {
+      try {
+        await this.host.openUrl(url);
+      } catch (error) {
+        this.ui.status(`Could not open ${url}: ${errorText(error)}`);
+      }
+      return;
+    }
+    const path = resolveConceptLink(tab.path, url, this.bundleRoot, this.host.caseInsensitivePaths);
+    if (path === null) return;
+    let stamp: Stamp | null;
+    try {
+      stamp = await this.host.fileStamp(path);
+    } catch {
+      stamp = null;
+    }
+    if (stamp === null) {
+      this.ui.status(`No such file: ${path}`);
+      return;
+    }
+    await this.openPaths([path]);
   }
 
   /** Stop watching files (tests, teardown). */
@@ -346,6 +430,7 @@ export class App {
     const tree = new BundleTree(root, this.host.caseInsensitivePaths);
     tree.setEntries(root, entries);
     this.tree = tree;
+    this.reopenName = null;
     this.treeHidden = this.host.loadSetting("treeHidden") === "1";
     this.host.saveSetting("lastBundle", root);
     this.refresh();
@@ -784,8 +869,7 @@ export class App {
         for (const tr of update.transactions) tab.doc.track(tr);
         if (update.docChanged) this.refresh();
       },
-      openUrl: (url) =>
-        void this.host.openUrl(url).catch((error) => this.ui.status(`Could not open ${url}: ${errorText(error)}`)),
+      openUrl: (url) => void this.followLink(tab, url),
       docPath: tab.path,
       imageIO: { size: (p) => this.host.fileSize(p), read: (p) => this.host.readFile(p) },
     });
@@ -838,6 +922,8 @@ export class App {
         activePath: active?.path ?? null,
         hidden: this.treeHidden,
       },
+      header: active ? okfHeader(this.liveState(active).doc) : null,
+      reopen: this.tree || this.workspace.tabs.length > 0 ? null : this.reopenName,
     };
     const key = JSON.stringify(model);
     if (key !== this.lastModel) {

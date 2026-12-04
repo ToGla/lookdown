@@ -3,7 +3,7 @@ import { type Extension, Prec } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, keymap } from "@codemirror/view";
 import { escapePipe, tableKeymap } from "./table-keys";
 import { buildDecorations } from "./decorations";
-import { isOpenableUrl, linkUrlAt } from "./links";
+import { followableUrl, isOpenableUrl, linkUrlAt } from "./links";
 import { rawTable } from "./table-model";
 import { enableReveal, revealEnabled } from "./reveal";
 import { closeMenu } from "./popup-menu";
@@ -87,7 +87,7 @@ export function livePreviewPlugin(opts: { openUrl?: (url: string) => void } = {}
     const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
     if (pos === null) return null;
     const url = linkUrlAt(view.state, pos);
-    return url !== null && isOpenableUrl(url) ? url : null;
+    return url !== null && followableUrl(url) ? url : null;
   };
   const setMod = (e: KeyboardEvent, view: EditorView) => {
     view.dom.classList.toggle("cm-ld-mod", isModPressed(e));

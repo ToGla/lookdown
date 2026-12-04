@@ -121,7 +121,7 @@ describe("startup and the empty window", () => {
     await app.start();
     expect(app.tabs).toHaveLength(0);
     expect(host.title).toBe("lookdown");
-    expect(ui.model).toEqual({ tabs: [], activeId: null, bar: null, tree: null });
+    expect(ui.model).toEqual({ tabs: [], activeId: null, bar: null, tree: null, header: null, reopen: null });
     expect(ui.views).toHaveLength(0);
   });
 
@@ -358,7 +358,7 @@ describe("closing", () => {
     expect(first.destroyed).toBe(true);
     expect(app.tabs).toHaveLength(0);
     expect(host.title).toBe("lookdown");
-    expect(ui.model).toEqual({ tabs: [], activeId: null, bar: null, tree: null });
+    expect(ui.model).toEqual({ tabs: [], activeId: null, bar: null, tree: null, header: null, reopen: null });
     await app.openPaths(["/docs/b.md"]);
     expect(ui.views).toHaveLength(2);
     expect(ui.view.state.doc.toString()).toBe("bravo\n");
@@ -1563,5 +1563,138 @@ describe("bundle", () => {
     host.queued = ["/docs/a.md"];
     await app.start();
     expect(host.calls.some((c) => c.startsWith("listDir") || c.startsWith("watchBundle"))).toBe(false);
+  });
+
+  describe("concepts", () => {
+    beforeEach(() => {
+      host.setFile("/b/n/x.md", "x");
+      host.setFile("/b/tables/t.md", "t");
+    });
+
+    test("newConcept creates, expands, opens", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.newConcept("/b/n", "idea");
+      expect(host.files.get("/b/n/idea.md")).toEqual(new Uint8Array());
+      expect(activePath()).toBe("/b/n/idea.md");
+      const n = ui.model.tree!.nodes.find((x) => x.path === "/b/n")!;
+      expect(n.expanded).toBe(true);
+      expect(n.children.map((c) => c.label)).toContain("idea");
+    });
+
+    test("newConcept on an existing name does nothing but say so", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      host.setFile("/b/n/idea.md", "keep");
+      await app.newConcept("/b/n", "idea");
+      expect(ui.statusLine).toBe("idea.md already exists.");
+      expect(app.tabs.length).toBe(0);
+      expect(host.writes.length).toBe(0);
+      expect(new TextDecoder().decode(host.files.get("/b/n/idea.md"))).toBe("keep");
+    });
+
+    test("newConcept with a separator shows the rule", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.newConcept("/b/n", "a/b");
+      expect(ui.statusLine).toBe("A name can't contain / or \\.");
+      await app.newConcept("/b/n", "  ");
+      expect(host.calls.some((c) => c.startsWith("createFile"))).toBe(false);
+    });
+
+    test("newConcept reports a create failure", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      host.createErrors.set("/b/n/idea.md", "denied");
+      await app.newConcept("/b/n", "idea");
+      expect(ui.statusLine).toBe("Could not create /b/n/idea.md: denied");
+      expect(app.tabs.length).toBe(0);
+    });
+
+    test("followLink sends web URLs to host.openUrl", async () => {
+      await app.start();
+      await app.openPaths(["/b/one.md"]);
+      await app.followLink(app.active!, "https://x.dev");
+      expect(host.opened).toEqual(["https://x.dev"]);
+    });
+
+    test("followLink opens a relative .md link in a tab", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.openPaths(["/b/one.md"]);
+      await app.followLink(app.active!, "sub/two.md");
+      expect(activePath()).toBe("/b/sub/two.md");
+    });
+
+    test("followLink focuses an already open file", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.openPaths(["/b/sub/two.md", "/b/one.md"]);
+      await app.followLink(app.active!, "sub/two.md");
+      expect(activePath()).toBe("/b/sub/two.md");
+      expect(app.tabs.length).toBe(2);
+    });
+
+    test("followLink on a missing file shows No such file", async () => {
+      await app.start();
+      await app.openFolder("/b");
+      await app.openPaths(["/b/tables/t.md"]);
+      await app.followLink(app.active!, "gone.md");
+      expect(ui.statusLine).toBe("No such file: /b/tables/gone.md");
+      expect(app.tabs.length).toBe(1);
+    });
+
+    test("followLink with / outside a bundle does nothing", async () => {
+      await app.start();
+      await app.openPaths(["/b/one.md"]);
+      const before = ui.statuses.length;
+      await app.followLink(app.active!, "/sub/two.md");
+      expect(ui.statuses.length).toBe(before);
+      expect(app.tabs.length).toBe(1);
+    });
+
+    test("header shows for a concept and updates on edit", async () => {
+      host.setFile("/b/m.md", "---\ntype: Metric\ntitle: T\n---\nbody\n");
+      await app.start();
+      await app.openPaths(["/b/m.md"]);
+      expect(ui.model.header).toMatchObject({ type: "Metric", title: "T" });
+      const at = ui.view.state.doc.toString().indexOf("Metric");
+      ui.view.dispatch({ changes: { from: at, to: at + 6, insert: "Table" } });
+      expect(ui.model.header?.type).toBe("Table");
+      await app.openPaths(["/b/one.md"]);
+      expect(ui.model.header).toBeNull();
+    });
+  });
+
+  describe("reopen offer", () => {
+    beforeEach(() => host.settings.set("lastBundle", "/b"));
+
+    test("appears after start when nothing is open", async () => {
+      await app.start();
+      expect(ui.model.reopen).toBe("b");
+      expect(host.watching).toBeNull();
+      expect(ui.model.tree).toBeNull();
+    });
+
+    test("is not checked when files were queued", async () => {
+      host.queued = ["/docs/a.md"];
+      await app.start();
+      expect(host.calls.some((c) => c.startsWith("listDir"))).toBe(false);
+      expect(ui.model.reopen).toBeNull();
+    });
+
+    test("a missing last bundle is forgotten", async () => {
+      host.settings.set("lastBundle", "/gone");
+      await app.start();
+      expect(ui.model.reopen).toBeNull();
+      expect(host.settings.has("lastBundle")).toBe(false);
+    });
+
+    test("reopenBundle opens it", async () => {
+      await app.start();
+      await app.reopenBundle();
+      expect(ui.model.tree?.rootName).toBe("b");
+      expect(ui.model.reopen).toBeNull();
+    });
   });
 });
