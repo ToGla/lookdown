@@ -98,7 +98,7 @@ On macOS, double-click the file in Finder or run `open -a lookdown notes.md`.
 - `Ctrl+O` (`Cmd+O`) opens files. You can also drop files onto the window.
   On Windows this replaces dragging text inside the editor.
 - On macOS the menu bar has the same commands (File: New, Open, Save, Close Tab;
-  Edit: Undo, Redo, Insert Table and the clipboard; View: Toggle Frontmatter;
+  Edit: Undo, Redo, Insert Table, the clipboard and Copy Markdown; View: Toggle Frontmatter;
   Window: Next and Previous Tab).
   Quitting (`Cmd+Q`, the menu or the Dock) asks about unsaved tabs like
   closing the window does.
@@ -113,6 +113,9 @@ On macOS, double-click the file in Finder or run `open -a lookdown notes.md`.
   of keys and values; the line you are editing shows the raw YAML. In a file
   without frontmatter it adds an empty block to fill in, which disappears again
   if you hide it while it is still empty and unsaved.
+- `Ctrl+Shift+C` (`Cmd+Shift+C`) copies the current tab's Markdown without its
+  frontmatter, ready to paste into a chat. It copies unsaved edits too and does
+  not move the cursor.
 - Closing a tab with unsaved changes asks Save, Don't save or Cancel. Closing
   the window asks once, listing every unsaved tab.
 - If a file changes on disk, a tab without unsaved changes reloads silently.

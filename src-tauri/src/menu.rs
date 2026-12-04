@@ -2,7 +2,7 @@
 //! window for Quit); all behaviour lives in the frontend.
 
 /// Item ids are the frontend's command names (`Command` in `src/app.ts`).
-const COMMANDS: [&str; 13] = [
+const COMMANDS: [&str; 14] = [
     "new",
     "open",
     "save",
@@ -16,6 +16,7 @@ const COMMANDS: [&str; 13] = [
     "openFolder",
     "closeFolder",
     "toggleTree",
+    "copyMarkdown",
 ];
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -109,6 +110,7 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
             &sep()?,
             &PredefinedMenuItem::cut(app, None)?,
             &PredefinedMenuItem::copy(app, None)?,
+            &item("copyMarkdown", "Copy Markdown", "CmdOrCtrl+Shift+C")?,
             &PredefinedMenuItem::paste(app, None)?,
             &PredefinedMenuItem::select_all(app, None)?,
         ],
@@ -157,6 +159,7 @@ mod tests {
             "openFolder",
             "closeFolder",
             "toggleTree",
+            "copyMarkdown",
         ] {
             assert!(
                 matches!(action_for(id), Some(MenuAction::Emit(c)) if c == id),
