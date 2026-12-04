@@ -34,17 +34,18 @@ Open a file in dev with `pnpm tauri dev -- -- <absolute path>` (cargo runs in `s
   - `src/file/lines.ts`: raw ↔ normalized line endings; `rebuild()` turns CodeMirror changes back into raw text, copying untouched stretches verbatim
   - `src/editor.ts`: CodeMirror setup (one `EditorView`, one `EditorState` per tab)
   - `src/preview/`: live preview. `index.ts` (`livePreview`) and `plugin.ts` (the `ViewPlugin`); `decorations.ts` walks the Lezer tree with handlers from `blocks.ts`, `inline.ts`, `tables.ts`; `reveal.ts` decides which lines show raw syntax; `table-model.ts` / `table-edit.ts` / `table-keys.ts` / `table-menu.ts` are pure table logic; `images.ts` / `image-loader.ts` / `image-path.ts` render images (a `StateField`, since block widgets need one); `markdown.ts` builds the parser with the frontmatter extension. Frontmatter: `frontmatter.ts` (parser extension, `findFrontmatter`), `frontmatter-state.ts` (per-tab visibility field, toggle, undo via `invertedEffects`), `frontmatter-hide.ts` (hidden block, selection and change filters), `frontmatter-rows.ts` (key/value rows when shown)
+  - `src/bundle/`: pure bundle logic: `tree.ts` (tree model, `conceptFileName`), `links.ts` (concept link resolution), `okf.ts` (OKF header fields)
   - `src/tabs/`: pure tab logic: `workspace.ts` (tab list), `disk.ts` (stamp comparison), `closing.ts` (close prompts), `paths.ts`
-  - `src/ui/`: plain-DOM tab bar, disk bar and empty page
+  - `src/ui/`: plain-DOM tab bar, disk bar, empty page (with the Reopen button), `tree.ts` (file tree) and `okf-header.ts` (OKF header)
 - `dev/`: browser harness (see Verifying), with `sample.md` (tables, images), `frontmatter.md` and images
 - `scripts/`: `pnpm release` (`release-lib.mjs` holds the tested pure parts)
-- `src-tauri/`: Rust shell (`src/lib.rs` holds `run()` and the config tests, `src/files.rs` the file commands and path queue, `src/menu.rs` and `src/quit.rs` macOS only, `tauri.conf.json` + `tauri.macos.conf.json`, `capabilities/`, `icons/`)
+- `src-tauri/`: Rust shell (`src/lib.rs` holds `run()` and the config tests, `src/files.rs` the file commands and path queue, `src/bundle.rs` `list_dir` and the bundle watcher, `src/menu.rs` and `src/quit.rs` macOS only, `tauri.conf.json` + `tauri.macos.conf.json`, `capabilities/`, `icons/`)
 - `tests/fixtures/`: byte-exact test files (see Hard constraints)
 - `docs/superpowers/`: specs and plans, one pair per feature. They are dated records of what was decided then: plans keep their unchecked boxes, and later fixes can supersede details. The code and this file are current.
 
 ## Verifying
 
-- **Browser harness, no Tauri needed.** With Vite running (`pnpm dev`, or the `vite` entry in `.claude/launch.json`), open `/dev/app.html` for the whole app over `FakeHost`, or `/dev/preview.html` for just the editor on `dev/sample.md`. `/dev/app.html?open=a,b` sets the startup files (`?open=` gives the empty window, `?open=/dev/frontmatter.md` a file with frontmatter); `window.__devHost` drives it (`files()`, `read`, `edit`, `remove`, `focus`, `queue`, `drop`, `requestClose`, `failWrites`; the header of `dev/app.ts` lists them). This runs in Chromium only; WebKit still needs the real app on a Mac.
+- **Browser harness, no Tauri needed.** With Vite running (`pnpm dev`, or the `vite` entry in `.claude/launch.json`), open `/dev/app.html` for the whole app over `FakeHost`, or `/dev/preview.html` for just the editor on `dev/sample.md`. `/dev/app.html?open=a,b` sets the startup files (`?open=` gives the empty window, `?open=/dev/frontmatter.md` a file with frontmatter); `window.__devHost` drives it (`files()`, `read`, `edit`, `remove`, `focus`, `queue`, `drop`, `requestClose`, `failWrites`, `change(...dirs)`; the header of `dev/app.ts` lists them). `?bundle=/dev` opens that folder as a bundle (file tree); `change` simulates the watcher reporting folders. This runs in Chromium only; WebKit still needs the real app on a Mac.
 - **Shell logic** is unit-tested through `App` with `FakeHost` and a stub view (`src/app.test.ts`); add new OS needs to `Host`, `tauriHost()` and `FakeHost` together.
 - **Rust tests pin the config:** identifier, version sync with `package.json`, release profile, CSP, capabilities, opener URL scopes, bundle targets and file associations are asserted in `src-tauri/src/lib.rs`. Changing `tauri.conf.json`, `tauri.macos.conf.json` or `capabilities/` means updating those tests.
 
@@ -57,13 +58,13 @@ The project uses the [superpowers](https://github.com/obra/superpowers) plugin, 
 - **Shell: Tauri 2.** Ships as a single self-contained executable (frontend embedded) using the system webview (WebView2 on Windows, WebKit on macOS). Offer both a portable exe and a small installer; the installer exists only to register the `.md` file association.
 - **Editor: CodeMirror 6 in live-preview mode** (Obsidian-style). The buffer is always the raw Markdown text: syntax is rendered/hidden via decorations and shown on the line being edited.
 - **Frontend: TypeScript + Vite, no UI framework.** The UI is the editor plus a tab bar and minimal chrome.
-- **Rust side stays thin:** file read/write/create, file size and stamps, queueing incoming file paths, and on macOS the menu bar and quit hook. Everything else is frontend: dialogs and close prompts (via `tauri-plugin-dialog`), and change detection, which polls `file_stamp` every 2 s and on window focus (`POLL_MS` in `src/app.ts`); there is no Rust file watcher. Logic belongs in the frontend unless it needs the OS.
+- **Rust side stays thin:** file read/write/create, file size and stamps, queueing incoming file paths, and on macOS the menu bar and quit hook. Everything else is frontend: dialogs and close prompts (via `tauri-plugin-dialog`), and change detection, which polls `file_stamp` every 2 s and on window focus (`POLL_MS` in `src/app.ts`); open files are polled, not watched. The one Rust watcher (`notify-debouncer-mini` in `src-tauri/src/bundle.rs`, 200 ms debounce, dot-segments dropped) serves only the open bundle's tree and emits `bundle-changed { root, dirs }`. Logic belongs in the frontend unless it needs the OS.
 
 ## Hard constraints
 
 - **Never re-serialize the document.** No parse-to-model-and-write-back (ProseMirror/Milkdown/TipTap style). Saving writes the buffer text; untouched bytes must stay identical so saves produce minimal git diffs.
 - **Preserve file encoding details:** line endings (CRLF/LF) and BOM are detected on open and written back unchanged. Put byte-exact test files (CRLF, LF, mixed, BOM) under `tests/fixtures/`: `.gitattributes` marks that path `-text` so git never converts them. Everything else is normalized to LF.
-- **Out of scope:** file tree, sidebar, workspaces/vaults, project search, or other multi-document features beyond tabs. Push back on additions that compromise startup time, binary size or simplicity.
+- **Keep it light and flexible:** push back on additions that hurt startup time, binary size or simplicity. Plugins (later) carry specific uses.
 
 ## Behavior
 
@@ -72,6 +73,7 @@ The project uses the [superpowers](https://github.com/obra/superpowers) plugin, 
 - **External changes:** an open file changed on disk reloads silently if its tab is clean; otherwise warn and let the user choose.
 - **Markdown flavor:** CommonMark + GFM (tables, task lists, strikethrough, autolinks). No math or Mermaid in v1.
 - **Images:** local relative image paths render inline, resolved against the file's directory.
+- **Bundles (folders):** `Mod-Shift-o` (Open Folder) opens a folder as an OKF bundle with a file tree (`Mod-Shift-e` toggles it); Close Folder and New (a concept file in the bundle) are commands too. Mod+click on a local `.md` link opens it (OKF v0.3: `/` = bundle root, else the file's folder). Concept files show an OKF header. The last folder is offered as a one-click Reopen on the empty page, never opened automatically (macOS delivers Finder files after startup). Opening a single file works as before, with no tree. New `Host` methods: `pickFolder`, `listDir`, `watchBundle`, `unwatchBundle`, `onBundleChanged`, `loadSetting`/`saveSetting` (localStorage `lookdown.*`).
 - **Frontmatter:** a leading `---` YAML block (closed by `---` or `...`) is hidden by default; `Mod-Shift-m` toggles it per tab, shown as key/value rows over the raw text. While hidden, the cursor stays below it and a user edit that would touch it is dropped as a whole. Toggling on in a file without one inserts an empty block (a real edit), removed again if hidden while still empty and unsaved.
 
 ## Platforms
