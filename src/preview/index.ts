@@ -14,3 +14,4 @@ export function livePreview(
   const images = opts.imageIO ? new ImageCache(opts.imageIO) : null;
   return [livePreviewPlugin(opts), imageExtensions({ docPath: opts.docPath ?? null, images }), frontmatterExtensions()];
 }
+export { setDocPath } from "./images";
