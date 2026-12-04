@@ -1,6 +1,7 @@
 // Everything the app shell needs from the OS, behind one interface so the dev
 // harness and the unit tests can run the whole shell with fake files.
 
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -29,6 +30,8 @@ export interface Host {
   fileStamp(path: string): Promise<Stamp | null>;
   setTitle(title: string): void;
   openUrl(url: string): Promise<void>;
+  /** Put plain text on the system clipboard. */
+  writeClipboard(text: string): Promise<void>;
   /** Index of the button chosen; the last button is Cancel (also on escape). */
   ask(message: string, buttons: [string, string, string?]): Promise<0 | 1 | 2>;
   /** Resolve true to let the window close. */
@@ -104,6 +107,7 @@ export function tauriHost(): Host {
       void native.setTitle(title).catch(() => undefined);
     },
     openUrl: native.openUrl,
+    writeClipboard: (text) => writeText(text),
     async ask(text, buttons) {
       const [first, second, third] = buttons;
       const answer = await message(text, {
