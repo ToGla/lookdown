@@ -8,7 +8,7 @@ import { frontmatterShown } from "./preview/frontmatter-state";
 import { previewConfig } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { FakeHost } from "./test-host";
-import { pathKey } from "./tabs/paths";
+import { childPath, pathKey } from "./tabs/paths";
 import { emptyText } from "./ui/empty";
 
 // Spied on, so tests can check an open table menu is closed when the shown tab changes.
@@ -506,7 +506,7 @@ describe("untitled tabs", () => {
     expect(ui.model.tree?.activeKey).toBeNull();
   });
 
-  test("saving an Untitled tab does not touch the host (until save-as exists)", async () => {
+  test("a cancelled save dialog touches no file", async () => {
     await app.run("new");
     ui.view.dispatch({ changes: { from: 0, insert: "x" } });
     const stamp = vi.spyOn(host, "fileStamp");
@@ -519,6 +519,201 @@ describe("untitled tabs", () => {
     await app.start();
     host.menu("new");
     await vi.waitFor(() => expect(labels()).toEqual(["Untitled"]));
+  });
+});
+
+describe("first save of an Untitled tab", () => {
+  const labels = () => ui.model.tabs.map((t) => t.label);
+  const type = (text: string) =>
+    ui.view.dispatch({ changes: { from: ui.view.state.doc.length, insert: text } });
+
+  test("Mod-s asks where, writes the text and turns the tab into a file tab", async () => {
+    await app.run("new");
+    type("# A\nb");
+    host.newPicks = ["/p/a"];
+    await app.run("save");
+    expect(host.newDefaults).toEqual(["untitled.md"]);
+    expect(host.text("/p/a.md")).toBe("# A\nb");
+    const tab = app.active!;
+    expect(tab.path).toBe("/p/a.md");
+    expect(tab.untitled).toBeUndefined();
+    expect(labels()).toEqual(["a.md"]);
+    expect(tab.doc.isDirty()).toBe(false);
+    expect(host.title).toBe("a.md — lookdown");
+    expect(ui.statusLine).toBe("");
+  });
+
+  test("in a bundle the dialog starts in the bundle root and the tree marks the new file", async () => {
+    host.setFile("/b/one.md", "1");
+    await app.openFolder("/b");
+    await app.run("new");
+    type("n");
+    host.newPicks = ["/b/n.md"];
+    await app.run("save");
+    expect(host.newDefaults).toEqual([childPath("/b", "untitled.md")]);
+    expect(host.text("/b/n.md")).toBe("n");
+    expect(ui.model.tree?.activePath).toBe("/b/n.md");
+  });
+
+  test("an empty Untitled tab saves an empty file", async () => {
+    await app.run("new");
+    host.newPicks = ["/p/empty.md"];
+    await app.run("save");
+    expect(host.writes.map((w) => w.path)).toEqual(["/p/empty.md"]);
+    expect(host.text("/p/empty.md")).toBe("");
+    expect(app.active?.path).toBe("/p/empty.md");
+  });
+
+  test("a cancelled dialog writes nothing and keeps the tab Untitled and dirty", async () => {
+    await app.run("new");
+    type("x");
+    expect(await app.save()).toBe(false);
+    expect(host.writes).toHaveLength(0);
+    expect(app.active?.path).toBeNull();
+    expect(labels()).toEqual(["Untitled"]);
+    expect(app.active?.doc.isDirty()).toBe(true);
+  });
+
+  test("a failing dialog shows the error", async () => {
+    await app.run("new");
+    type("x");
+    host.pickNewError = "boom";
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("Could not show the save dialog: boom");
+    expect(host.writes).toHaveLength(0);
+  });
+
+  test("an appended .md that hits an existing file asks Replace / Cancel", async () => {
+    await app.run("new");
+    type("new");
+    host.newPicks = ["/docs/a", "/docs/a"];
+    host.answers = [1];
+    expect(await app.save()).toBe(false);
+    expect(host.asked[host.asked.length - 1]).toEqual({
+      message: "a.md already exists. Replace it?",
+      buttons: ["Replace", "Cancel"],
+    });
+    expect(host.writes).toHaveLength(0);
+    expect(app.active?.path).toBeNull();
+    host.answers = [0];
+    expect(await app.save()).toBe(true);
+    expect(host.text("/docs/a.md")).toBe("new");
+    expect(app.active?.path).toBe("/docs/a.md");
+  });
+
+  test("a path open in another tab is refused", async () => {
+    await app.openPaths(["/docs/a.md"]);
+    await app.run("new");
+    type("x");
+    host.newPicks = ["/docs/a.md"];
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("a.md is open in another tab.");
+    expect(host.writes).toHaveLength(0);
+    expect(app.active?.path).toBeNull();
+    expect(host.text("/docs/a.md")).toBe("alpha\n");
+  });
+
+  test("a failed write keeps the tab Untitled and dirty; the next save asks again", async () => {
+    await app.run("new");
+    type("x");
+    host.writeErrors.set("/p/a.md", "denied");
+    host.newPicks = ["/p/a.md"];
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("Could not save Untitled: denied");
+    expect(app.active?.path).toBeNull();
+    expect(labels()).toEqual(["Untitled"]);
+    expect(app.active?.doc.isDirty()).toBe(true);
+    host.writeErrors.clear();
+    host.newPicks = ["/p/a.md"];
+    expect(await app.save()).toBe(true);
+    expect(host.newDefaults).toHaveLength(2);
+    expect(host.text("/p/a.md")).toBe("x");
+  });
+
+  test("two quick saves ask once and write once", async () => {
+    await app.run("new");
+    type("all of it");
+    host.newPicks = ["/p/a.md"];
+    const first = app.run("save");
+    const second = app.run("save");
+    await Promise.all([first, second]);
+    expect(host.newDefaults).toHaveLength(1);
+    expect(host.writes).toHaveLength(1);
+    expect(host.text("/p/a.md")).toBe("all of it");
+    expect(labels()).toEqual(["a.md"]);
+  });
+
+  test("an Untitled document saves LF", async () => {
+    await app.run("new");
+    ui.view.dispatch({ changes: { from: 0, insert: "a\r\nb" } });
+    host.newPicks = ["/p/a.md"];
+    await app.run("save");
+    expect(host.text("/p/a.md")).toBe("a\nb");
+  });
+
+  test("undo after the first save removes text typed before it", async () => {
+    await app.run("new");
+    type("typed");
+    host.newPicks = ["/p/a.md"];
+    await app.run("save");
+    ui.view.undo();
+    expect(ui.view.state.doc.toString()).toBe("");
+    expect(app.active?.doc.isDirty()).toBe(true);
+  });
+
+  test("after the first save the file is polled like any other", async () => {
+    await app.run("new");
+    type("mine");
+    host.newPicks = ["/p/a.md"];
+    await app.run("save");
+    host.setFile("/p/a.md", "changed");
+    await app.checkDisk();
+    expect(ui.view.state.doc.toString()).toBe("changed");
+  });
+
+  test("closing a dirty Untitled tab: Save with a cancelled dialog keeps it; with a pick it writes and closes", async () => {
+    await app.run("new");
+    type("x");
+    host.answers = [0];
+    await app.closeTab(app.active!.id);
+    expect(host.asked[0]).toEqual({ message: "Save changes to Untitled?", buttons: ["Save", "Don't save", "Cancel"] });
+    expect(labels()).toEqual(["Untitled"]);
+    host.answers = [0];
+    host.newPicks = ["/p/a.md"];
+    await app.closeTab(app.active!.id);
+    expect(host.text("/p/a.md")).toBe("x");
+    expect(app.tabs).toHaveLength(0);
+  });
+
+  test("window close: Save all with a cancelled dialog keeps the window open on the Untitled tab", async () => {
+    await app.start();
+    await app.run("new");
+    type("x");
+    await app.openPaths(["/docs/a.md"]);
+    host.answers = [0];
+    expect(await host.requestClose()).toBe(false);
+    expect(app.active?.path).toBeNull();
+    expect(labels()).toContain("Untitled");
+    expect(host.writes).toHaveLength(0);
+  });
+
+  test("a tab closed while the dialog is open is not written", async () => {
+    await app.run("new");
+    type("x");
+    const tab = app.active!;
+    let pick!: (path: string | null) => void;
+    host.pickNewFile = (defaultPath: string) => {
+      host.newDefaults.push(defaultPath);
+      return new Promise((resolve) => (pick = resolve));
+    };
+    const saving = app.save(tab);
+    await vi.waitFor(() => expect(host.newDefaults).toHaveLength(1));
+    host.answers = [1];
+    await app.closeTab(tab.id);
+    expect(app.tabs).toHaveLength(0);
+    pick("/p/a.md");
+    expect(await saving).toBe(false);
+    expect(host.writes).toHaveLength(0);
   });
 });
 

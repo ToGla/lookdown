@@ -9,7 +9,7 @@ import type { EditorState, StateEffect, TransactionSpec } from "@codemirror/stat
 import { OpenDocument } from "./document";
 import { createTabState, createView, reloadTransaction } from "./editor";
 import { frontmatterSaved, frontmatterShown, showFrontmatter, toggleFrontmatter } from "./preview/frontmatter-state";
-import { previewConfig, retryImages } from "./preview/images";
+import { previewConfig, retryImages, setDocPath } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { insertTable } from "./preview/table-edit";
 import { resolveConceptLink } from "./bundle/links";
@@ -19,7 +19,7 @@ import { isLocalMarkdownLink, isOpenableUrl } from "./preview/links";
 import type { Host } from "./host";
 import { closeAll } from "./tabs/closing";
 import { type Stamp, compareStamp, diskAction, needsOverwriteConfirm } from "./tabs/disk";
-import { baseName, childPath, parentDir, pathKey } from "./tabs/paths";
+import { baseName, childPath, parentDir, pathKey, withMarkdownExtension } from "./tabs/paths";
 import { Workspace } from "./tabs/workspace";
 import { type BarAction, type BarModel, barModel, createDiskBar } from "./ui/diskbar";
 import { createEmptyPage } from "./ui/empty";
@@ -608,7 +608,8 @@ export class App {
   private async saveNow(tab: Tab): Promise<boolean> {
     const name = () => this.workspace.label(tab);
     const path = tab.path;
-    if (path === null) return false; // save-as arrives with the next task
+    // Before the dirty check: an empty Untitled tab saves too.
+    if (path === null) return this.saveUntitled(tab);
     try {
       if (!tab.doc.isDirty()) return true;
       let now: Stamp | null = null;
@@ -636,6 +637,60 @@ export class App {
       return true;
     } catch (error) {
       this.ui.status(`Could not save ${name()}: ${errorText(error)}`);
+      return false;
+    } finally {
+      this.refresh();
+    }
+  }
+
+  /**
+   * First save of an Untitled tab: ask where, write the buffer there and make
+   * it an ordinary file tab. Anything short of a written file leaves the tab
+   * Untitled and dirty, so the next save asks again.
+   */
+  private async saveUntitled(tab: Tab): Promise<boolean> {
+    const name = this.workspace.label(tab);
+    try {
+      let picked: string | null;
+      try {
+        const root = this.bundleRoot;
+        picked = await this.host.pickNewFile(root ? childPath(root, "untitled.md") : "untitled.md");
+      } catch (error) {
+        this.ui.status(`Could not show the save dialog: ${errorText(error)}`);
+        return false;
+      }
+      // Cancelled, or the tab was closed while the dialog was open.
+      if (picked === null || !this.isOpen(tab)) return false;
+      const path = withMarkdownExtension(picked);
+      // The dialog confirmed overwriting only the name it was given.
+      if (path !== picked) {
+        const exists = await this.host.fileStamp(path).then(
+          (stamp) => stamp !== null,
+          () => true,
+        );
+        if (exists) {
+          const answer = await this.host.ask(`${baseName(path)} already exists. Replace it?`, ["Replace", "Cancel"]);
+          if (answer !== 0 || !this.isOpen(tab)) return false;
+        }
+      }
+      const other = this.workspace.find(path);
+      if (other) {
+        this.ui.status(`${baseName(path)} is open in another tab.`);
+        return false;
+      }
+      await tab.doc.saveAs(path, (target, bytes) => this.host.writeFile(target, bytes));
+      tab.path = path;
+      tab.untitled = undefined;
+      this.updateTab(tab, (s) => setDocPath(s, path));
+      this.updateTab(tab, frontmatterSaved);
+      tab.stamp = await this.host.fileStamp(path).catch(() => null);
+      tab.dismissed = null;
+      tab.pending = null;
+      tab.unreadable = null;
+      this.ui.status("");
+      return true;
+    } catch (error) {
+      this.ui.status(`Could not save ${name}: ${errorText(error)}`);
       return false;
     } finally {
       this.refresh();
