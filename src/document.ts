@@ -24,7 +24,7 @@ export class OpenDocument {
   private isMissing = false;
 
   private constructor(
-    readonly path: string,
+    private filePath: string | null,
     private base: Base,
     private bom: boolean,
   ) {
@@ -38,6 +38,16 @@ export class OpenDocument {
     const result = decode(bytes);
     if (!result.ok) return { error: result.error };
     return new OpenDocument(path, makeBase(result.text), result.bom);
+  }
+
+  /** A new empty document with no file yet; its first save needs a path. */
+  static untitled(): OpenDocument {
+    return new OpenDocument(null, makeBase(""), false);
+  }
+
+  /** The file's path, or null for an untitled document not yet saved. */
+  get path(): string | null {
+    return this.filePath;
   }
 
   /** The text to load into the editor. */
@@ -96,9 +106,21 @@ export class OpenDocument {
    * writer's error, leaving the document dirty and its tracking intact.
    */
   save(write: Writer): Promise<"saved" | "clean"> {
+    return this.queue(() => this.saveNow(write));
+  }
+
+  /**
+   * Write the current text to `path` even when clean, then adopt `path`. The
+   * path is assigned only after the write succeeds.
+   */
+  saveAs(path: string, write: Writer): Promise<"saved"> {
+    return this.queue(() => this.saveNow(write, path)) as Promise<"saved">;
+  }
+
+  private queue(task: () => Promise<"saved" | "clean">): Promise<"saved" | "clean"> {
     // Start at once when idle, so the text saved is the text at the keypress.
     const running = this.running;
-    const run = running ? running.then(() => this.saveNow(write)) : this.saveNow(write);
+    const run = running ? running.then(task) : task();
     const settled: Promise<void> = run.then(
       () => undefined,
       () => undefined,
@@ -110,8 +132,10 @@ export class OpenDocument {
     return run;
   }
 
-  private async saveNow(write: Writer): Promise<"saved" | "clean"> {
-    if (!this.isDirty()) return "clean";
+  private async saveNow(write: Writer, newPath?: string): Promise<"saved" | "clean"> {
+    const target = newPath ?? this.filePath;
+    if (target === null) throw new Error("untitled document has no path to save to");
+    if (newPath === undefined && !this.isDirty()) return "clean";
     const doc = this.current;
     const changes = this.pending;
     const raw = rebuild(this.base, changes);
@@ -119,7 +143,7 @@ export class OpenDocument {
     this.pending = ChangeSet.empty(doc.length);
     this.pendingFrom = doc;
     try {
-      await write(this.path, encode(raw, this.bom));
+      await write(target, encode(raw, this.bom));
     } catch (error) {
       this.pending = changes.compose(this.pending);
       this.pendingFrom = this.savedDoc;
@@ -129,6 +153,7 @@ export class OpenDocument {
     }
     this.base = makeBase(raw);
     this.savedDoc = doc;
+    this.filePath = target;
     this.isMissing = false;
     return "saved";
   }
