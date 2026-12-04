@@ -185,6 +185,8 @@ export class App {
   private lastUnsaved = false;
   private tree: BundleTree | null = null;
   private treeHidden = false;
+  /** Bumped by every openFolder/closeFolder, so stale opens drop their result. */
+  private bundleGen = 0;
 
   constructor(
     private readonly host: Host,
@@ -324,16 +326,23 @@ export class App {
     }
   }
 
-  /** Show a folder as a tree and watch it; tabs are untouched. */
+  /**
+   * Show a folder as a tree and watch it; tabs are untouched. The new root is
+   * listed first, so a failure leaves the current bundle as it was. Of
+   * overlapping opens/closes the last one wins (`bundleGen`).
+   */
   async openFolder(root: string): Promise<void> {
-    await this.stopWatching();
+    const gen = ++this.bundleGen;
     let entries;
     try {
       entries = await this.host.listDir(root);
     } catch (error) {
-      this.ui.status(`Could not open folder ${root}: ${errorText(error)}`);
+      if (gen === this.bundleGen) this.ui.status(`Could not open folder ${root}: ${errorText(error)}`);
       return;
     }
+    if (gen !== this.bundleGen) return;
+    await this.stopWatching();
+    if (gen !== this.bundleGen) return;
     const tree = new BundleTree(root, this.host.caseInsensitivePaths);
     tree.setEntries(root, entries);
     this.tree = tree;
@@ -343,11 +352,12 @@ export class App {
     try {
       await this.host.watchBundle(root);
     } catch (error) {
-      this.ui.status(`Live folder updates are off: ${errorText(error)}`);
+      if (gen === this.bundleGen) this.ui.status(`Live folder updates are off: ${errorText(error)}`);
     }
   }
 
   async closeFolder(): Promise<void> {
+    this.bundleGen++;
     if (!this.tree) return;
     this.tree = null;
     this.host.saveSetting("lastBundle", null);
@@ -370,7 +380,6 @@ export class App {
   }
 
   private async stopWatching(): Promise<void> {
-    this.tree = null;
     try {
       await this.host.unwatchBundle();
     } catch {

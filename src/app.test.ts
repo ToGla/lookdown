@@ -1407,6 +1407,55 @@ describe("bundle", () => {
     expect(paths()).toEqual(["/docs/a.md"]);
   });
 
+  test("a failed openFolder keeps the current bundle", async () => {
+    await app.start();
+    await app.openFolder("/b");
+    await app.openFolder("/nope");
+    expect(ui.statusLine).toMatch(/^Could not open folder \/nope: /);
+    expect(ui.model.tree?.rootName).toBe("b");
+    expect(app.bundleRoot).toBe("/b");
+    expect(host.settings.get("lastBundle")).toBe("/b");
+    expect(host.watching).toBe("/b");
+  });
+
+  test("closeFolder during a pending openFolder wins", async () => {
+    await app.start();
+    const real = host.listDir.bind(host);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    host.listDir = async (p) => {
+      await gate;
+      return real(p);
+    };
+    const opening = app.openFolder("/b");
+    await app.closeFolder();
+    release();
+    await opening;
+    expect(ui.model.tree).toBeNull();
+    expect(app.bundleRoot).toBeNull();
+    expect(host.watching).toBeNull();
+    expect(host.settings.has("lastBundle")).toBe(false);
+  });
+
+  test("of overlapping openFolder calls the last wins", async () => {
+    host.setFile("/a/x.md", "x");
+    await app.start();
+    const real = host.listDir.bind(host);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    host.listDir = async (p) => {
+      if (p === "/a") await gate;
+      return real(p);
+    };
+    const first = app.openFolder("/a");
+    await app.openFolder("/b");
+    release();
+    await first;
+    expect(ui.model.tree?.rootName).toBe("b");
+    expect(host.watching).toBe("/b");
+    expect(host.settings.get("lastBundle")).toBe("/b");
+  });
+
   test("toggleDir lists and expands a folder", async () => {
     await app.start();
     await app.openFolder("/b");
