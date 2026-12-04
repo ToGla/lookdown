@@ -1,6 +1,11 @@
+import { history, undoDepth } from "@codemirror/commands";
+import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { buildDecorations } from "./decorations";
-import { imageBlocks, imageField } from "./images";
+import { ImageCache, type ImageIO } from "./image-loader";
+import { resolveImage } from "./image-path";
+import { imageBlocks, imageExtensions, imageField, previewConfig, setDocPath } from "./images";
+import { markdownSupport } from "./markdown";
 import { at, describeDecorations, mdState } from "./test-helpers";
 import { ImageChipWidget } from "./widgets";
 
@@ -85,5 +90,35 @@ describe("imageBlocks", () => {
     const doc = "![b][r]\n\n[r]: j.png";
     expect(imageBlocks(mdState(doc, D)).map((b) => b.source)).toEqual([{ kind: "local", path: "/d/j.png" }]);
     expect(decos(doc)).toContain("hide 0-7");
+  });
+});
+
+describe("setDocPath", () => {
+  const make = () =>
+    EditorState.create({
+      doc: "![x](pic.png)",
+      extensions: [markdownSupport(), history(), imageExtensions({ docPath: null, images: null })],
+    });
+
+  it("re-resolves images against the new path", () => {
+    const s = make();
+    const next = s.update(setDocPath(s, "/d/a.md")).state;
+    expect(imageBlocks(next)[0].source).toEqual(resolveImage("/d/a.md", "pic.png"));
+    expect(next.field(imageField)).not.toBe(s.field(imageField));
+  });
+
+  it("keeps the image cache", () => {
+    const images = new ImageCache({ read: async () => null } as unknown as ImageIO);
+    const s = EditorState.create({ doc: "x", extensions: [imageExtensions({ docPath: null, images })] });
+    const next = s.update(setDocPath(s, "/d/a.md")).state;
+    expect(next.facet(previewConfig).images).toBe(images);
+    expect(next.facet(previewConfig).docPath).toBe("/d/a.md");
+  });
+
+  it("adds no undo step", () => {
+    let s = make();
+    s = s.update({ changes: { from: 0, insert: "a" }, userEvent: "input.type" }).state;
+    const next = s.update(setDocPath(s, "/d/a.md")).state;
+    expect(undoDepth(next)).toBe(1);
   });
 });

@@ -8,7 +8,7 @@ import { frontmatterShown } from "./preview/frontmatter-state";
 import { previewConfig } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { FakeHost } from "./test-host";
-import { pathKey } from "./tabs/paths";
+import { childPath, pathKey } from "./tabs/paths";
 import { emptyText } from "./ui/empty";
 
 // Spied on, so tests can check an open table menu is closed when the shown tab changes.
@@ -149,8 +149,8 @@ describe("startup and the empty window", () => {
   });
 
   test("the empty page copy uses Ctrl+N/O, or Cmd+N/O on macOS", () => {
-    expect(emptyText(false)).toBe("Create a file with Ctrl+N, open one with Ctrl+O, or drop one here.");
-    expect(emptyText(true)).toBe("Create a file with ⌘N, open one with ⌘O, or drop one here.");
+    expect(emptyText(false)).toBe("Start a new note with Ctrl+N, open a file with Ctrl+O, or drop one here.");
+    expect(emptyText(true)).toBe("Start a new note with ⌘N, open a file with ⌘O, or drop one here.");
   });
 });
 
@@ -430,85 +430,323 @@ describe("menu commands", () => {
   });
 });
 
-describe("new file", () => {
-  const created = () => host.calls.some((c) => c.startsWith("createFile"));
+describe("untitled tabs", () => {
+  const labels = () => ui.model.tabs.map((t) => t.label);
 
-  test("creates an empty file at the picked path and opens it clean", async () => {
+  test("run(new) opens a clean Untitled tab with no path and no dialog", async () => {
     await app.start();
-    host.newPicks = ["/proj/idea.md"];
+    const focused = ui.views.length ? ui.view.focused : 0;
     await app.run("new");
-    expect(host.text("/proj/idea.md")).toBe("");
-    expect(activePath()).toBe("/proj/idea.md");
+    expect(app.active?.path).toBeNull();
+    expect(labels()).toEqual(["Untitled"]);
+    expect(ui.model.tabs[0].path).toBeNull();
     expect(app.active?.doc.isDirty()).toBe(false);
-    expect(ui.statusLine).toBe("");
+    expect(host.newDefaults).toEqual([]);
+    expect(host.title).toBe("Untitled — lookdown");
+    expect(ui.view.focused).toBeGreaterThan(focused);
   });
 
-  test("appends .md when the name has no extension", async () => {
-    host.newPicks = ["/proj/idea"];
+  test("typing makes it dirty", async () => {
     await app.run("new");
-    expect(activePath()).toBe("/proj/idea.md");
-    expect(host.files.has("/proj/idea")).toBe(false);
+    ui.view.dispatch({ changes: { from: 0, insert: "x" } });
+    expect(host.title).toBe("• Untitled — lookdown");
+    expect(ui.unsavedCalls[ui.unsavedCalls.length - 1]).toBe(true);
   });
 
-  test("cancel does nothing", async () => {
+  test("numbers Untitled tabs and reuses the lowest free number", async () => {
     await app.run("new");
-    expect(created()).toBe(false);
+    await app.run("new");
+    await app.run("new");
+    expect(labels()).toEqual(["Untitled", "Untitled 2", "Untitled 3"]);
+    await app.closeTab(app.tabs[0].id);
+    await app.run("new");
+    expect(labels()).toEqual(["Untitled 2", "Untitled 3", "Untitled"]);
+  });
+
+  test("closing a clean Untitled tab asks nothing", async () => {
+    await app.run("new");
+    await app.closeTab(app.active!.id);
+    expect(host.asked).toHaveLength(0);
     expect(app.tabs).toHaveLength(0);
   });
 
-  test("the dialog starts in the active tab's folder, or with just the name", async () => {
+  test("toggling frontmatter twice in an empty Untitled tab leaves it clean", async () => {
     await app.run("new");
+    await app.run("frontmatter");
+    await app.run("frontmatter");
+    expect(app.active?.doc.isDirty()).toBe(false);
+    await app.closeTab(app.active!.id);
+    expect(host.asked).toHaveLength(0);
+  });
+
+  test("disk checks skip Untitled tabs", async () => {
     await app.openPaths(["/docs/a.md"]);
     await app.run("new");
-    expect(host.newDefaults).toEqual(["untitled.md", "/docs/untitled.md"]);
+    const spy = vi.spyOn(host, "fileStamp");
+    await app.checkDisk();
+    expect(spy.mock.calls.map((c) => c[0])).toEqual(["/docs/a.md"]);
   });
 
-  test("an existing file opens unchanged", async () => {
-    host.newPicks = ["/docs/a.md"];
+  test("relative links need a saved file; web links still open", async () => {
     await app.run("new");
-    expect(host.text("/docs/a.md")).toBe("alpha\n");
-    expect(host.writes).toHaveLength(0);
-    expect(activePath()).toBe("/docs/a.md");
-    expect(app.active?.doc.isDirty()).toBe(false);
-    expect(ui.statusLine).toBe("a.md already exists; opened it.");
+    const tab = app.active!;
+    const open = vi.spyOn(host, "openUrl");
+    await app.followLink(tab, "other.md");
+    expect(ui.statusLine).toBe("Save this file first to follow relative links.");
+    expect(app.tabs).toHaveLength(1);
+    await app.followLink(tab, "https://x.test");
+    expect(open).toHaveBeenCalledWith("https://x.test");
   });
 
-  test("an appended name that is already open focuses its tab", async () => {
-    await app.openPaths(["/docs/a.md", "/docs/b.md"]);
-    host.newPicks = ["/docs/a"];
+  test("the tree has no active file for an Untitled tab", async () => {
+    host.setFile("/b/one.md", "1");
+    await app.openFolder("/b");
     await app.run("new");
-    expect(paths()).toEqual(["/docs/a.md", "/docs/b.md"]);
-    expect(activePath()).toBe("/docs/a.md");
+    expect(ui.model.tree?.activePath).toBeNull();
+    expect(ui.model.tree?.activeKey).toBeNull();
   });
 
-  test("a create error shows a status and opens nothing", async () => {
-    host.newPicks = ["/ro/x.md"];
-    host.createErrors.set("/ro/x.md", "permission denied");
+  test("a cancelled save dialog touches no file", async () => {
     await app.run("new");
-    expect(ui.statusLine).toBe("Could not create /ro/x.md: permission denied");
-    expect(app.tabs).toHaveLength(0);
-  });
-
-  test("a dialog error shows a status", async () => {
-    host.pickNewError = "boom";
-    await app.run("new");
-    expect(ui.statusLine).toBe("Could not show the save dialog: boom");
-    expect(created()).toBe(false);
-  });
-
-  test("the first save of a new file writes LF", async () => {
-    host.newPicks = ["/proj/idea.md"];
-    await app.run("new");
-    ui.view.dispatch({ changes: { from: 0, insert: "# Idea\n\nmain point" } });
+    ui.view.dispatch({ changes: { from: 0, insert: "x" } });
+    const stamp = vi.spyOn(host, "fileStamp");
     await app.run("save");
-    expect(host.text("/proj/idea.md")).toBe("# Idea\n\nmain point");
+    expect(stamp).not.toHaveBeenCalled();
+    expect(host.writes).toHaveLength(0);
   });
 
   test("the macOS menu runs it", async () => {
     await app.start();
-    host.newPicks = ["/proj/idea.md"];
     host.menu("new");
-    await vi.waitFor(() => expect(activePath()).toBe("/proj/idea.md"));
+    await vi.waitFor(() => expect(labels()).toEqual(["Untitled"]));
+  });
+});
+
+describe("first save of an Untitled tab", () => {
+  const labels = () => ui.model.tabs.map((t) => t.label);
+  const type = (text: string) =>
+    ui.view.dispatch({ changes: { from: ui.view.state.doc.length, insert: text } });
+
+  test("Mod-s asks where, writes the text and turns the tab into a file tab", async () => {
+    await app.run("new");
+    type("# A\nb");
+    host.newPicks = ["/p/a"];
+    await app.run("save");
+    expect(host.newDefaults).toEqual(["untitled.md"]);
+    expect(host.text("/p/a.md")).toBe("# A\nb");
+    const tab = app.active!;
+    expect(tab.path).toBe("/p/a.md");
+    expect(tab.untitled).toBeUndefined();
+    expect(labels()).toEqual(["a.md"]);
+    expect(tab.doc.isDirty()).toBe(false);
+    expect(host.title).toBe("a.md — lookdown");
+    expect(ui.statusLine).toBe("");
+  });
+
+  test("in a bundle the dialog starts in the bundle root and the tree marks the new file", async () => {
+    host.setFile("/b/one.md", "1");
+    await app.openFolder("/b");
+    await app.run("new");
+    type("n");
+    host.newPicks = ["/b/n.md"];
+    await app.run("save");
+    expect(host.newDefaults).toEqual([childPath("/b", "untitled.md")]);
+    expect(host.text("/b/n.md")).toBe("n");
+    expect(ui.model.tree?.activePath).toBe("/b/n.md");
+  });
+
+  test("an empty Untitled tab saves an empty file", async () => {
+    await app.run("new");
+    host.newPicks = ["/p/empty.md"];
+    await app.run("save");
+    expect(host.writes.map((w) => w.path)).toEqual(["/p/empty.md"]);
+    expect(host.text("/p/empty.md")).toBe("");
+    expect(app.active?.path).toBe("/p/empty.md");
+  });
+
+  test("a cancelled dialog writes nothing and keeps the tab Untitled and dirty", async () => {
+    await app.run("new");
+    type("x");
+    expect(await app.save()).toBe(false);
+    expect(host.writes).toHaveLength(0);
+    expect(app.active?.path).toBeNull();
+    expect(labels()).toEqual(["Untitled"]);
+    expect(app.active?.doc.isDirty()).toBe(true);
+  });
+
+  test("a failing dialog shows the error", async () => {
+    await app.run("new");
+    type("x");
+    host.pickNewError = "boom";
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("Could not show the save dialog: boom");
+    expect(host.writes).toHaveLength(0);
+  });
+
+  test("an appended .md that hits an existing file asks Replace / Cancel", async () => {
+    await app.run("new");
+    type("new");
+    host.newPicks = ["/docs/a", "/docs/a"];
+    host.answers = [1];
+    expect(await app.save()).toBe(false);
+    expect(host.asked[host.asked.length - 1]).toEqual({
+      message: "a.md already exists. Replace it?",
+      buttons: ["Replace", "Cancel"],
+    });
+    expect(host.writes).toHaveLength(0);
+    expect(app.active?.path).toBeNull();
+    host.answers = [0];
+    expect(await app.save()).toBe(true);
+    expect(host.text("/docs/a.md")).toBe("new");
+    expect(app.active?.path).toBe("/docs/a.md");
+  });
+
+  test("a path open in another tab is refused", async () => {
+    await app.openPaths(["/docs/a.md"]);
+    await app.run("new");
+    type("x");
+    host.newPicks = ["/docs/a.md"];
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("a.md is open in another tab.");
+    expect(host.writes).toHaveLength(0);
+    expect(app.active?.path).toBeNull();
+    expect(host.text("/docs/a.md")).toBe("alpha\n");
+  });
+
+  test("a failed write keeps the tab Untitled and dirty; the next save asks again", async () => {
+    await app.run("new");
+    type("x");
+    host.writeErrors.set("/p/a.md", "denied");
+    host.newPicks = ["/p/a.md"];
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("Could not save Untitled: denied");
+    expect(app.active?.path).toBeNull();
+    expect(labels()).toEqual(["Untitled"]);
+    expect(app.active?.doc.isDirty()).toBe(true);
+    host.writeErrors.clear();
+    host.newPicks = ["/p/a.md"];
+    expect(await app.save()).toBe(true);
+    expect(host.newDefaults).toHaveLength(2);
+    expect(host.text("/p/a.md")).toBe("x");
+  });
+
+  test("two quick saves ask once and write once", async () => {
+    await app.run("new");
+    type("all of it");
+    host.newPicks = ["/p/a.md"];
+    const first = app.run("save");
+    const second = app.run("save");
+    await Promise.all([first, second]);
+    expect(host.newDefaults).toHaveLength(1);
+    expect(host.writes).toHaveLength(1);
+    expect(host.text("/p/a.md")).toBe("all of it");
+    expect(labels()).toEqual(["a.md"]);
+  });
+
+  test("an Untitled document saves LF", async () => {
+    await app.run("new");
+    ui.view.dispatch({ changes: { from: 0, insert: "a\r\nb" } });
+    host.newPicks = ["/p/a.md"];
+    await app.run("save");
+    expect(host.text("/p/a.md")).toBe("a\nb");
+  });
+
+  test("undo after the first save removes text typed before it", async () => {
+    await app.run("new");
+    type("typed");
+    host.newPicks = ["/p/a.md"];
+    await app.run("save");
+    ui.view.undo();
+    expect(ui.view.state.doc.toString()).toBe("");
+    expect(app.active?.doc.isDirty()).toBe(true);
+  });
+
+  test("after the first save the file is polled like any other", async () => {
+    await app.run("new");
+    type("mine");
+    host.newPicks = ["/p/a.md"];
+    await app.run("save");
+    host.setFile("/p/a.md", "changed");
+    await app.checkDisk();
+    expect(ui.view.state.doc.toString()).toBe("changed");
+  });
+
+  test("closing a dirty Untitled tab: Save with a cancelled dialog keeps it; with a pick it writes and closes", async () => {
+    await app.run("new");
+    type("x");
+    host.answers = [0];
+    await app.closeTab(app.active!.id);
+    expect(host.asked[0]).toEqual({ message: "Save changes to Untitled?", buttons: ["Save", "Don't save", "Cancel"] });
+    expect(labels()).toEqual(["Untitled"]);
+    host.answers = [0];
+    host.newPicks = ["/p/a.md"];
+    await app.closeTab(app.active!.id);
+    expect(host.text("/p/a.md")).toBe("x");
+    expect(app.tabs).toHaveLength(0);
+  });
+
+  test("window close: Save all with a cancelled dialog keeps the window open on the Untitled tab", async () => {
+    await app.start();
+    await app.run("new");
+    type("x");
+    await app.openPaths(["/docs/a.md"]);
+    host.answers = [0];
+    expect(await host.requestClose()).toBe(false);
+    expect(app.active?.path).toBeNull();
+    expect(labels()).toContain("Untitled");
+    expect(host.writes).toHaveLength(0);
+  });
+
+  test("window close: Save all opens each dialog with its own Untitled tab active", async () => {
+    await app.start();
+    await app.run("new");
+    type("one");
+    const first = app.active!;
+    await app.run("new");
+    type("two");
+    const second = app.active!;
+    await app.openPaths(["/docs/a.md"]);
+    const seen: (number | undefined)[] = [];
+    host.pickNewFile = async (defaultPath: string) => {
+      host.newDefaults.push(defaultPath);
+      seen.push(app.active?.id);
+      return `/p/${seen.length}.md`;
+    };
+    host.answers = [0];
+    expect(await host.requestClose()).toBe(true);
+    expect(seen).toEqual([first.id, second.id]);
+  });
+
+  test("a path open in another tab is refused before any Replace question", async () => {
+    await app.openPaths(["/docs/a.md"]);
+    await app.run("new");
+    type("x");
+    host.newPicks = ["/docs/a"];
+    host.answers = [0];
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("a.md is open in another tab.");
+    expect(host.asked).toHaveLength(0);
+    expect(host.writes).toHaveLength(0);
+    expect(host.text("/docs/a.md")).toBe("alpha\n");
+  });
+
+  test("a tab closed while the dialog is open is not written", async () => {
+    await app.run("new");
+    type("x");
+    const tab = app.active!;
+    let pick!: (path: string | null) => void;
+    host.pickNewFile = (defaultPath: string) => {
+      host.newDefaults.push(defaultPath);
+      return new Promise((resolve) => (pick = resolve));
+    };
+    const saving = app.save(tab);
+    await vi.waitFor(() => expect(host.newDefaults).toHaveLength(1));
+    host.answers = [1];
+    await app.closeTab(tab.id);
+    expect(app.tabs).toHaveLength(0);
+    pick("/p/a.md");
+    expect(await saving).toBe(false);
+    expect(host.writes).toHaveLength(0);
   });
 });
 

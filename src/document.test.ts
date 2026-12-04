@@ -263,3 +263,83 @@ describe("titles", () => {
     expect(windowTitle("/notes/b.md", true)).toBe("• b.md — lookdown");
   });
 });
+
+describe("untitled", () => {
+  /** An untitled document plus an editor state that reports to it. */
+  function untitled() {
+    const doc = OpenDocument.untitled();
+    let state = EditorState.create({ doc: doc.initialText });
+    const edit = (spec: TransactionSpec) => {
+      const tr = state.update(spec);
+      doc.track(tr);
+      state = tr.state;
+    };
+    return { doc, edit };
+  }
+  const recorder = () => {
+    const calls: { path: string; bytes: Uint8Array }[] = [];
+    return { calls, write: async (path: string, bytes: Uint8Array) => void calls.push({ path, bytes }) };
+  };
+
+  test("starts empty, clean and without a path", () => {
+    const { doc } = untitled();
+    expect(doc.path).toBeNull();
+    expect(doc.initialText).toBe("");
+    expect(doc.isDirty()).toBe(false);
+  });
+
+  test("typing makes it dirty, removing the text makes it clean", () => {
+    const { doc, edit } = untitled();
+    edit({ changes: { from: 0, insert: "x" } });
+    expect(doc.isDirty()).toBe(true);
+    edit({ changes: { from: 0, to: 1 } });
+    expect(doc.isDirty()).toBe(false);
+  });
+
+  test("saveAs writes the text to the path and adopts it", async () => {
+    const { doc, edit } = untitled();
+    edit({ changes: { from: 0, insert: "# A\nb" } });
+    const { calls, write } = recorder();
+    expect(await doc.saveAs("/p/a.md", write)).toBe("saved");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toBe("/p/a.md");
+    expect(Array.from(calls[0].bytes)).toEqual(Array.from(encode("# A\nb", false)));
+    expect(doc.path).toBe("/p/a.md");
+    expect(doc.isDirty()).toBe(false);
+  });
+
+  test("saveAs writes even when clean and empty", async () => {
+    const { doc } = untitled();
+    const { calls, write } = recorder();
+    expect(await doc.saveAs("/p/e.md", write)).toBe("saved");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].bytes.length).toBe(0);
+    expect(doc.path).toBe("/p/e.md");
+  });
+
+  test("a failed saveAs keeps the document pathless and dirty, and can be retried", async () => {
+    const { doc, edit } = untitled();
+    edit({ changes: { from: 0, insert: "# A\nb" } });
+    await expect(
+      doc.saveAs("/p/a.md", async () => {
+        throw new Error("denied");
+      }),
+    ).rejects.toThrow("denied");
+    expect(doc.path).toBeNull();
+    expect(doc.isDirty()).toBe(true);
+    const { calls, write } = recorder();
+    await doc.saveAs("/p/a.md", write);
+    expect(text(calls[0].bytes)).toBe("# A\nb");
+  });
+
+  test("save after saveAs writes to the new path", async () => {
+    const { doc, edit } = untitled();
+    edit({ changes: { from: 0, insert: "a" } });
+    const { calls, write } = recorder();
+    await doc.saveAs("/p/a.md", write);
+    edit({ changes: { from: 1, insert: "b" } });
+    expect(await doc.save(write)).toBe("saved");
+    expect(calls[1].path).toBe("/p/a.md");
+    expect(text(calls[1].bytes)).toBe("ab");
+  });
+});

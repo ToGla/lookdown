@@ -4,7 +4,7 @@ export interface TabModel {
   id: number;
   label: string;
   /** Full path, shown on hover. */
-  path: string;
+  path: string | null;
   /** "•" unsaved, "!" pending change on disk, "" none. */
   marker: "" | "•" | "!";
 }
@@ -44,7 +44,7 @@ export function createTabBar(
 function tabElement(tab: TabModel, active: boolean, handlers: TabBarHandlers): HTMLElement {
   const el = document.createElement("div");
   el.className = active ? "ld-tab ld-tab-active" : "ld-tab";
-  el.title = tab.path;
+  el.title = tab.path ?? "";
 
   const select = document.createElement("button");
   select.type = "button";

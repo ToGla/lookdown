@@ -2,7 +2,8 @@ import { baseName, parentName, parentPath, pathKey } from "./paths";
 
 export interface TabInfo {
   id: number;
-  path: string;
+  path: string | null;
+  untitled?: number;
 }
 
 export class Workspace<T extends TabInfo> {
@@ -21,7 +22,16 @@ export class Workspace<T extends TabInfo> {
 
   find(path: string): T | null {
     const key = pathKey(path, this.caseInsensitive);
-    return this.list.find((t) => pathKey(t.path, this.caseInsensitive) === key) ?? null;
+    return (
+      this.list.find((t) => t.path !== null && pathKey(t.path, this.caseInsensitive) === key) ?? null
+    );
+  }
+
+  nextUntitled(): number {
+    const used = new Set(this.list.map((t) => t.untitled));
+    let n = 1;
+    while (used.has(n)) n++;
+    return n;
   }
 
   add(tab: T): void {
@@ -60,12 +70,16 @@ export class Workspace<T extends TabInfo> {
   }
 
   label(tab: T): string {
+    if (tab.path === null) return (tab.untitled ?? 1) === 1 ? "Untitled" : `Untitled ${tab.untitled}`;
+    const path = tab.path;
     const fold = (s: string) => (this.caseInsensitive ? s.toLowerCase() : s);
-    const name = baseName(tab.path);
-    const same = this.list.filter((t) => t !== tab && fold(baseName(t.path)) === fold(name));
+    const name = baseName(path);
+    const same = this.list.filter(
+      (t) => t !== tab && t.path !== null && fold(baseName(t.path)) === fold(name),
+    );
     if (same.length === 0) return name;
-    const parent = parentName(tab.path);
-    const clash = same.some((t) => fold(parentName(t.path)) === fold(parent));
-    return `${name} — ${clash ? parentPath(tab.path) : parent}`;
+    const parent = parentName(path);
+    const clash = same.some((t) => fold(parentName(t.path as string)) === fold(parent));
+    return `${name} — ${clash ? parentPath(path) : parent}`;
   }
 }

@@ -2,7 +2,7 @@
 // may only come from a StateField, so this lives apart from livePlugin.
 
 import { syntaxTree } from "@codemirror/language";
-import { type EditorState, Facet, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, type EditorState, Facet, StateEffect, StateField, Transaction, type TransactionSpec } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import type { ImageCache } from "./image-loader";
@@ -243,6 +243,7 @@ export const imageField = StateField.define<DecorationSet>({
   update(value, tr) {
     if (
       tr.docChanged ||
+      tr.startState.facet(previewConfig) !== tr.state.facet(previewConfig) ||
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
       tr.startState.field(loadedWebImages, false) !== tr.state.field(loadedWebImages, false) ||
       tr.startState.field(imageRetries, false) !== tr.state.field(imageRetries, false)
@@ -273,6 +274,17 @@ export const imageRetainer = ViewPlugin.define((view) => ({
   },
 }));
 
+const configSlot = new Compartment();
+
+/** Gives the document a path (an untitled tab after its first save), keeping the image cache. */
+export function setDocPath(state: EditorState, path: string): TransactionSpec {
+  const { images } = state.facet(previewConfig);
+  return {
+    effects: configSlot.reconfigure(previewConfig.of({ docPath: path, images })),
+    annotations: Transaction.addToHistory.of(false),
+  };
+}
+
 export function imageExtensions(config: PreviewConfig) {
-  return [previewConfig.of(config), loadedWebImages, imageRetries, imageField, imageRetainer];
+  return [configSlot.of(previewConfig.of(config)), loadedWebImages, imageRetries, imageField, imageRetainer];
 }
