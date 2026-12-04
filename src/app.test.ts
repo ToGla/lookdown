@@ -8,6 +8,7 @@ import { frontmatterShown } from "./preview/frontmatter-state";
 import { previewConfig } from "./preview/images";
 import { closeMenu } from "./preview/popup-menu";
 import { FakeHost } from "./test-host";
+import { pathKey } from "./tabs/paths";
 import { emptyText } from "./ui/empty";
 
 // Spied on, so tests can check an open table menu is closed when the shown tab changes.
@@ -1550,6 +1551,26 @@ describe("bundle", () => {
     expect(ui.model.tree?.activePath).toBe("/b/one.md");
   });
 
+  test("the active highlight key ignores case on a case-insensitive host", async () => {
+    host.caseInsensitivePaths = true;
+    app = new App(host, ui);
+    await app.start();
+    await app.openFolder("/b");
+    host.setFile("/B/ONE.md", "x");
+    await app.openPaths(["/B/ONE.md"]);
+    const t = ui.model.tree;
+    expect(t?.caseInsensitive).toBe(true);
+    expect(t?.activeKey).toBe(pathKey("/b/one.md", true));
+    expect(t?.activeKey).toBe(pathKey(t?.nodes.find((n) => !n.isDir)?.path ?? "", true));
+  });
+
+  test("a filesystem root as the bundle is named by its path", async () => {
+    host.setFile("/x.md", "x");
+    await app.start();
+    await app.openFolder("/");
+    expect(ui.model.tree?.rootName).toBe("/");
+  });
+
   test("opening a file from the queue keeps the tree", async () => {
     await app.start();
     await app.openFolder("/b");
@@ -1674,6 +1695,12 @@ describe("bundle", () => {
       expect(ui.model.reopen).toBe("b");
       expect(host.watching).toBeNull();
       expect(ui.model.tree).toBeNull();
+    });
+
+    test("a drive or filesystem root is named by its path", async () => {
+      host.settings.set("lastBundle", "/");
+      await app.start();
+      expect(ui.model.reopen).toBe("/");
     });
 
     test("is not checked when files were queued", async () => {

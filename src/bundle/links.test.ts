@@ -5,6 +5,8 @@ describe("resolveConceptLink", () => {
   const doc = "/b/tables/orders.md";
   it("relative paths resolve from the file's folder", () =>
     expect(resolveConceptLink(doc, "customers.md", "/b", false)).toBe("/b/tables/customers.md"));
+  it("a document at a drive root keeps the root", () =>
+    expect(resolveConceptLink("C:\\a.md", "x.md", "C:\\", true)).toBe("C:\\x.md"));
   it("../ climbs", () => expect(resolveConceptLink(doc, "../metrics/m.md", "/b", false)).toBe("/b/metrics/m.md"));
   it("/ resolves from the bundle root", () =>
     expect(resolveConceptLink(doc, "/metrics/m.md", "/b", false)).toBe("/b/metrics/m.md"));

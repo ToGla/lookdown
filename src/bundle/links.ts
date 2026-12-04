@@ -1,5 +1,5 @@
 import { isLocalMarkdownLink } from "../preview/links";
-import { isInside, resolvePath } from "../tabs/paths";
+import { isInside, parentDir, resolvePath } from "../tabs/paths";
 
 function decode(text: string): string {
   try {
@@ -30,7 +30,6 @@ export function resolveConceptLink(
     const resolved = resolvePath(bundleRoot, rest);
     return isInside(resolved, bundleRoot, caseInsensitive) ? resolved : null;
   }
-  // Slice, not parentPath: keeps the document's own separators.
-  const cut = Math.max(docPath.lastIndexOf("/"), docPath.lastIndexOf("\\"));
-  return resolvePath(cut < 0 ? "" : docPath.slice(0, cut), text);
+  // parentDir, not parentPath: keeps the document's own separators and root.
+  return resolvePath(parentDir(docPath), text);
 }

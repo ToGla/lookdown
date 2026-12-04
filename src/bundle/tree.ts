@@ -1,4 +1,4 @@
-import { childPath, isInside, pathKey, withMarkdownExtension } from "../tabs/paths";
+import { childPath, isInside, pathKey } from "../tabs/paths";
 
 export interface DirEntry {
   name: string;
@@ -19,7 +19,7 @@ export function conceptFileName(input: string): { name: string } | { error: "emp
   const name = input.trim();
   if (name === "") return { error: "empty" };
   if (/[/\\]/.test(name)) return { error: "separator" };
-  return { name: withMarkdownExtension(name) };
+  return { name: MD.test(name) ? name : `${name}.md` };
 }
 
 export function visibleEntries(entries: readonly DirEntry[]): DirEntry[] {

@@ -2,6 +2,7 @@
 
 import type { TreeModel } from "../app";
 import type { TreeNode } from "../bundle/tree";
+import { pathKey } from "../tabs/paths";
 
 export interface TreeActions {
   toggle(dir: string): void;
@@ -20,6 +21,22 @@ export function createTree(parent: HTMLElement, actions: TreeActions): { render(
   let typed = "";
   /** Set while the DOM is rebuilt, so removing the focused input is not a cancel. */
   let rebuilding = false;
+  /** A collapsed folder is being expanded for the input; keep `creating` until it is. */
+  let waiting = false;
+
+  const head = document.createElement("div");
+  head.className = "ld-tree-head";
+  const name = document.createElement("span");
+  name.className = "ld-tree-name";
+  // The list element persists (only its children are replaced), so scroll position survives redraws.
+  const list = document.createElement("div");
+  list.className = "ld-tree-list";
+
+  const foot = document.createElement("button");
+  foot.type = "button";
+  foot.className = "ld-tree-new";
+  foot.textContent = "+ New";
+  foot.addEventListener("click", () => startCreate(""));
 
   function button(className: string, text: string, onClick: () => void): HTMLButtonElement {
     const b = document.createElement("button");
@@ -29,6 +46,11 @@ export function createTree(parent: HTMLElement, actions: TreeActions): { render(
     b.addEventListener("click", onClick);
     return b;
   }
+
+  const close = button("ld-tree-close", "×", actions.close);
+  close.title = "Close Folder";
+  close.setAttribute("aria-label", "Close Folder");
+  head.append(name, close);
 
   function input(dir: string, depth: number): HTMLElement {
     const field = document.createElement("input");
@@ -40,6 +62,7 @@ export function createTree(parent: HTMLElement, actions: TreeActions): { render(
     field.style.marginLeft = `${0.5 + depth}rem`;
     field.addEventListener("input", () => (typed = field.value));
     field.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
       if (e.key === "Enter") {
         e.preventDefault();
         e.stopPropagation();
@@ -65,9 +88,20 @@ export function createTree(parent: HTMLElement, actions: TreeActions): { render(
     return field;
   }
 
+  function isCollapsed(nodes: TreeNode[], dir: string): boolean {
+    for (const n of nodes) {
+      if (!n.isDir) continue;
+      if (n.path === dir) return !n.expanded;
+      if (n.expanded && isCollapsed(n.children, dir)) return true;
+    }
+    return false;
+  }
+
   function startCreate(dir: string): void {
     creating = dir;
     typed = "";
+    waiting = dir !== "" && model !== null && isCollapsed(model.nodes, dir);
+    if (waiting) actions.toggle(dir);
     draw();
   }
 
@@ -82,7 +116,7 @@ export function createTree(parent: HTMLElement, actions: TreeActions): { render(
       );
       label.style.paddingLeft = `${0.5 + depth}rem`;
       label.title = node.path;
-      if (!node.isDir && node.path === model?.activePath) label.setAttribute("aria-current", "true");
+      if (!node.isDir && model && model.activeKey !== null && pathKey(node.path, model.caseInsensitive) === model.activeKey) label.setAttribute("aria-current", "true");
       row.append(label);
       if (node.isDir) {
         const add = button("ld-tree-add", "+", () => startCreate(node.path));
@@ -102,35 +136,25 @@ export function createTree(parent: HTMLElement, actions: TreeActions): { render(
     parent.hidden = model === null || model.hidden;
     rebuilding = true;
     if (!model) {
+      waiting = false;
       parent.replaceChildren();
+      list.replaceChildren();
       rebuilding = false;
       return;
     }
-    const head = document.createElement("div");
-    head.className = "ld-tree-head";
-    const name = document.createElement("span");
-    name.className = "ld-tree-name";
     name.textContent = model.rootName;
-    const close = button("ld-tree-close", "×", actions.close);
-    close.title = "Close Folder";
-    close.setAttribute("aria-label", "Close Folder");
-    head.append(name, close);
-
-    const list = document.createElement("div");
-    list.className = "ld-tree-list";
     const out: HTMLElement[] = [];
     rows(model.nodes, 0, out);
     if (creating === "") out.push(input("", 0));
-    list.append(...out);
-
-    const foot = button("ld-tree-new", "+ New", () => startCreate(""));
-    parent.replaceChildren(head, list, foot);
+    list.replaceChildren(...out);
+    if (parent.firstChild === null) parent.append(head, list, foot);
     rebuilding = false;
     if (creating !== null) {
       const field = parent.querySelector<HTMLInputElement>(".ld-tree-input");
       if (field) {
+        waiting = false;
         field.focus();
-      } else {
+      } else if (!waiting) {
         // The folder is gone or collapsed: nothing to type into.
         creating = null;
         typed = "";

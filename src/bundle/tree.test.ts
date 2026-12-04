@@ -70,6 +70,10 @@ describe("conceptFileName", () => {
   it("trims, adds .md, rejects empty and separators", () => {
     expect(conceptFileName(" idea ")).toEqual({ name: "idea.md" });
     expect(conceptFileName("a.md")).toEqual({ name: "a.md" });
+    expect(conceptFileName("v1.2 notes")).toEqual({ name: "v1.2 notes.md" });
+    expect(conceptFileName("Meeting 2026.12.04")).toEqual({ name: "Meeting 2026.12.04.md" });
+    expect(conceptFileName("a.txt")).toEqual({ name: "a.txt.md" });
+    expect(conceptFileName("A.MD")).toEqual({ name: "A.MD" });
     expect(conceptFileName("  ")).toEqual({ error: "empty" });
     expect(conceptFileName("x/y")).toEqual({ error: "separator" });
     expect(conceptFileName("x\\y")).toEqual({ error: "separator" });

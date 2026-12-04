@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { baseName, childPath, isInside, newFileDefaultPath, parentName, pathKey, resolvePath, withMarkdownExtension } from "./paths";
+import { baseName, childPath, parentDir, isInside, newFileDefaultPath, parentName, pathKey, resolvePath, withMarkdownExtension } from "./paths";
 
 describe("pathKey", () => {
   it("matches equivalent Windows spellings when case-insensitive", () => {
@@ -74,5 +74,14 @@ describe("childPath, resolvePath, isInside", () => {
     expect(isInside("/a/b", "/a/b", false)).toBe(true);
     expect(isInside("/a/bc/x.md", "/a/b", false)).toBe(false);
     expect(isInside("C:\\A\\b.md", "c:\\a", true)).toBe(true);
+  });
+});
+
+describe("parentDir", () => {
+  test("keeps the separator and the root", () => {
+    expect(parentDir("C:\\b\\c")).toBe("C:\\b");
+    expect(parentDir("C:\\b")).toBe("C:\\");
+    expect(parentDir("/b/c")).toBe("/b");
+    expect(parentDir("/b")).toBe("/");
   });
 });

@@ -62,6 +62,14 @@ export function parentPath(path: string): string {
   return join(p, p.segs.slice(0, -1));
 }
 
+/** Parent directory keeping the path's own separators; a root stays `C:\\` or `/`. */
+export function parentDir(path: string): string {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  if (cut < 0) return "";
+  const head = path.slice(0, cut);
+  return head === "" || /^[A-Za-z]:$/.test(head) ? path.slice(0, cut + 1) : head;
+}
+
 /** Index just past the last `/` or `\` (0 when there is none). */
 function nameStart(path: string): number {
   return Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;

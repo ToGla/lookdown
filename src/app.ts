@@ -19,7 +19,7 @@ import { isOpenableUrl } from "./preview/links";
 import type { Host } from "./host";
 import { closeAll } from "./tabs/closing";
 import { type Stamp, compareStamp, diskAction, needsOverwriteConfirm } from "./tabs/disk";
-import { baseName, childPath, newFileDefaultPath, pathKey, parentPath, withMarkdownExtension } from "./tabs/paths";
+import { baseName, childPath, newFileDefaultPath, parentDir, pathKey, withMarkdownExtension } from "./tabs/paths";
 import { Workspace } from "./tabs/workspace";
 import { type BarAction, type BarModel, barModel, createDiskBar } from "./ui/diskbar";
 import { createEmptyPage } from "./ui/empty";
@@ -78,10 +78,18 @@ export interface ViewPort {
 }
 
 /** The folder tree for the UI (plain data, so the render dedupe works). */
+/** A folder's display name: its last segment, or the whole path for a filesystem root. */
+function folderName(path: string): string {
+  return baseName(path) || path;
+}
+
 export interface TreeModel {
   rootName: string;
   nodes: TreeNode[];
   activePath: string | null;
+  /** `pathKey` of the active path, compared against `pathKey(node.path, caseInsensitive)`. */
+  activeKey: string | null;
+  caseInsensitive: boolean;
   hidden: boolean;
 }
 
@@ -255,7 +263,7 @@ export class App {
       return;
     }
     if (this.stopped || this.tree || gen !== this.bundleGen || this.workspace.tabs.length > 0) return;
-    this.reopenName = baseName(last);
+    this.reopenName = folderName(last);
     this.refresh();
   }
 
@@ -492,7 +500,7 @@ export class App {
         if (this.tree === tree) tree.setEntries(dir, entries);
       } catch (error) {
         if (k === pathKey(tree.root, ci)) this.ui.status(`Could not list ${dir}: ${errorText(error)}`);
-        else todo.push(parentPath(dir));
+        else todo.push(parentDir(dir));
       }
     }
     if (this.tree === tree) this.refresh();
@@ -919,9 +927,11 @@ export class App {
       activeId: active?.id ?? null,
       bar: active && pending ? barModel(pending.kind, ws.label(active), pending.error) : null,
       tree: this.tree && {
-        rootName: baseName(this.tree.root),
+        rootName: folderName(this.tree.root),
         nodes: this.tree.nodes(),
         activePath: active?.path ?? null,
+        activeKey: active ? pathKey(active.path, this.host.caseInsensitivePaths) : null,
+        caseInsensitive: this.host.caseInsensitivePaths,
         hidden: this.treeHidden,
       },
       header: active ? okfHeader(this.liveState(active).doc) : null,
