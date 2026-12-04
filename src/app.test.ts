@@ -2014,6 +2014,14 @@ describe("copy markdown", () => {
     expect(host.clipboard).toBeNull();
   });
 
+  test("whitespace only: nothing to copy, clipboard untouched", async () => {
+    await app.run("new");
+    ui.view.dispatch({ changes: { from: 0, insert: "\n  \n\t\n" } });
+    await app.run("copyMarkdown");
+    expect(ui.statusLine).toBe("Nothing to copy.");
+    expect(host.clipboard).toBeNull();
+  });
+
   test("a failing clipboard write shows the error", async () => {
     await app.openPaths(["/docs/a.md"]);
     host.clipboardError = "denied";

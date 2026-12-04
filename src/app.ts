@@ -532,7 +532,7 @@ export class App {
     const tab = this.workspace.active;
     if (!tab) return;
     const text = markdownToCopy(this.liveState(tab).doc);
-    if (text === "") {
+    if (text.trim() === "") {
       this.ui.status("Nothing to copy.");
       return;
     }
