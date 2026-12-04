@@ -8,6 +8,19 @@ export function isOpenableUrl(url: string): boolean {
   return OPENABLE.test(url);
 }
 
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const DRIVE = /^[a-z]:/i;
+
+/** A link with no scheme (a drive letter is not one) whose path ends in `.md`. */
+export function isLocalMarkdownLink(url: string): boolean {
+  if (SCHEME.test(url) && !DRIVE.test(url)) return false;
+  return /\.md$/i.test(url.replace(/[?#].*$/s, ""));
+}
+
+export function followableUrl(url: string): boolean {
+  return isOpenableUrl(url) || isLocalMarkdownLink(url);
+}
+
 // A URL node inside one of these is a destination, never an email address.
 const LINK_PARTS = new Set(["Link", "Image", "LinkReference"]);
 

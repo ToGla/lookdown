@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { baseName, newFileDefaultPath, parentName, pathKey, withMarkdownExtension } from "./paths";
+import { baseName, childPath, isInside, newFileDefaultPath, parentName, pathKey, resolvePath, withMarkdownExtension } from "./paths";
 
 describe("pathKey", () => {
   it("matches equivalent Windows spellings when case-insensitive", () => {
@@ -56,5 +56,23 @@ describe("newFileDefaultPath", () => {
   test("default path keeps native separators", () => {
     expect(newFileDefaultPath("/docs/a.md")).toBe("/docs/untitled.md");
     expect(newFileDefaultPath("C:\\notes\\a.md")).toBe("C:\\notes\\untitled.md");
+  });
+});
+
+describe("childPath, resolvePath, isInside", () => {
+  it("childPath keeps the directory's separator", () => {
+    expect(childPath("/b/notes", "a.md")).toBe("/b/notes/a.md");
+    expect(childPath("/b/notes/", "a.md")).toBe("/b/notes/a.md");
+    expect(childPath("C:\\b\\notes", "a.md")).toBe("C:\\b\\notes\\a.md");
+  });
+  it("resolvePath collapses dots with the base's separator", () => {
+    expect(resolvePath("/b/x", "../y/z.md")).toBe("/b/y/z.md");
+    expect(resolvePath("C:\\b\\x", "./z.md")).toBe("C:\\b\\x\\z.md");
+  });
+  it("isInside compares whole segments", () => {
+    expect(isInside("/a/b/c.md", "/a/b", false)).toBe(true);
+    expect(isInside("/a/b", "/a/b", false)).toBe(true);
+    expect(isInside("/a/bc/x.md", "/a/b", false)).toBe(false);
+    expect(isInside("C:\\A\\b.md", "c:\\a", true)).toBe(true);
   });
 });
