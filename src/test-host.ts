@@ -46,6 +46,12 @@ export class FakeHost implements Host {
   /** Make reads or writes fail with this error. */
   readErrors = new Map<string, string>();
   writeErrors = new Map<string, string>();
+  /** Other spellings of a path (case, symlinks) and the file they resolve to, for `canonicalPath`. */
+  readonly aliases = new Map<string, string>();
+  /** Paths `canonicalPath` fails on. */
+  readonly canonicalErrors = new Set<string>();
+  /** Runs after `readFile` took its bytes, before it returns (another program writing meanwhile). */
+  afterRead: ((path: string) => void) | null = null;
 
   /** Extra empty folders, besides the ones implied by `files`. */
   readonly dirs = new Set<string>();
@@ -170,7 +176,9 @@ export class FakeHost implements Host {
     if (error) throw new Error(error);
     const bytes = this.files.get(path);
     if (!bytes) throw new Error(`file not found: ${path}`);
-    return bytes.slice();
+    const copy = bytes.slice();
+    this.afterRead?.(path);
+    return copy;
   }
 
   async writeFile(path: string, bytes: Uint8Array): Promise<void> {
@@ -182,6 +190,11 @@ export class FakeHost implements Host {
 
   async fileSize(path: string): Promise<number> {
     return (await this.readFile(path)).length;
+  }
+
+  async canonicalPath(path: string): Promise<string> {
+    if (this.canonicalErrors.has(path)) throw new Error(`cannot resolve ${path}`);
+    return this.aliases.get(path) ?? path;
   }
 
   async fileStamp(path: string): Promise<Stamp | null> {

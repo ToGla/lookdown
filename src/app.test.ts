@@ -172,6 +172,16 @@ describe("openPaths", () => {
     expect(app.active!.dismissed).toBeNull();
   });
 
+  test("a change written while the file is being opened is still noticed", async () => {
+    host.afterRead = (path) => {
+      host.afterRead = null;
+      host.setFile(path, "changed meanwhile\n");
+    };
+    await app.openPaths(["/docs/a.md"]);
+    await app.checkDisk();
+    expect(ui.view.state.doc.toString()).toBe("changed meanwhile\n");
+  });
+
   test("several paths keep their order and the last one is active", async () => {
     await app.openPaths(["/docs/a.md", "/docs/b.md", "/docs/c.md"]);
     expect(paths()).toEqual(["/docs/a.md", "/docs/b.md", "/docs/c.md"]);
@@ -201,6 +211,33 @@ describe("openPaths", () => {
     host.caseInsensitivePaths = true;
     app = new App(host, ui);
     await app.openPaths(["/docs/a.md", "/DOCS/A.MD"]);
+    expect(paths()).toEqual(["/docs/a.md"]);
+  });
+
+  test("another spelling of an open file (case, symlink) activates its tab", async () => {
+    host.setFile("/link/a.md", "alpha\n");
+    host.aliases.set("/docs/A.md", "/docs/a.md");
+    host.aliases.set("/link/a.md", "/docs/a.md");
+    await app.openPaths(["/docs/a.md", "/docs/b.md"]);
+    await app.openPaths(["/docs/A.md"]);
+    expect(paths()).toEqual(["/docs/a.md", "/docs/b.md"]);
+    expect(activePath()).toBe("/docs/a.md");
+    await app.openPaths(["/link/a.md"]);
+    expect(paths()).toEqual(["/docs/a.md", "/docs/b.md"]);
+  });
+
+  test("a tab keeps the path it was opened with, not the resolved one", async () => {
+    host.setFile("/link/a.md", "alpha\n");
+    host.aliases.set("/link/a.md", "/docs/a.md");
+    await app.openPaths(["/link/a.md"]);
+    expect(paths()).toEqual(["/link/a.md"]);
+    await app.openPaths(["/docs/a.md"]);
+    expect(paths()).toEqual(["/link/a.md"]);
+  });
+
+  test("a path that cannot be resolved is compared as given", async () => {
+    host.canonicalErrors.add("/docs/a.md");
+    await app.openPaths(["/docs/a.md", "/docs/a.md"]);
     expect(paths()).toEqual(["/docs/a.md"]);
   });
 
@@ -599,6 +636,28 @@ describe("first save of an Untitled tab", () => {
     expect(await app.save()).toBe(true);
     expect(host.text("/docs/a.md")).toBe("new");
     expect(app.active?.path).toBe("/docs/a.md");
+  });
+
+  test("another spelling of a path open in another tab is refused", async () => {
+    host.aliases.set("/docs/A.md", "/docs/a.md");
+    await app.openPaths(["/docs/a.md"]);
+    await app.run("new");
+    type("x");
+    host.newPicks = ["/docs/A.md"];
+    expect(await app.save()).toBe(false);
+    expect(ui.statusLine).toBe("A.md is open in another tab.");
+    expect(host.writes).toHaveLength(0);
+  });
+
+  test("a saved Untitled tab is found under another spelling", async () => {
+    host.aliases.set("/p/A.md", "/p/a.md");
+    await app.run("new");
+    type("x");
+    host.newPicks = ["/p/a.md"];
+    expect(await app.save()).toBe(true);
+    host.setFile("/p/A.md", "x"); // the same file, read through the other spelling
+    await app.openPaths(["/p/A.md"]);
+    expect(paths()).toEqual(["/p/a.md"]);
   });
 
   test("a path open in another tab is refused", async () => {

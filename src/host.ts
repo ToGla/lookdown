@@ -28,6 +28,11 @@ export interface Host {
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
   fileSize(path: string): Promise<number>;
   fileStamp(path: string): Promise<Stamp | null>;
+  /**
+   * The path with symlinks followed and the on-disk case, identifying the
+   * file whichever way it was spelled; a missing file resolves its folder.
+   */
+  canonicalPath(path: string): Promise<string>;
   setTitle(title: string): void;
   openUrl(url: string): Promise<void>;
   /** Put plain text on the system clipboard. */
@@ -103,6 +108,7 @@ export function tauriHost(): Host {
     writeFile: native.writeFile,
     fileSize: native.fileSize,
     fileStamp: native.fileStamp,
+    canonicalPath: native.canonicalPath,
     setTitle(title) {
       void native.setTitle(title).catch(() => undefined);
     },

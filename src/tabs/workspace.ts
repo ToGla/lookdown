@@ -4,6 +4,11 @@ export interface TabInfo {
   id: number;
   path: string | null;
   untitled?: number;
+  /**
+   * The file's resolved path (symlinks followed, on-disk case), so two
+   * spellings of one file count as the same tab; `path` when not given.
+   */
+  identity?: string | null;
 }
 
 export class Workspace<T extends TabInfo> {
@@ -20,10 +25,14 @@ export class Workspace<T extends TabInfo> {
     return this.list.find((t) => t.id === this.activeId) ?? null;
   }
 
-  find(path: string): T | null {
-    const key = pathKey(path, this.caseInsensitive);
+  /** The tab for a file, by its identity (see `TabInfo.identity`), or by path for tabs without one. */
+  find(identity: string): T | null {
+    const key = pathKey(identity, this.caseInsensitive);
     return (
-      this.list.find((t) => t.path !== null && pathKey(t.path, this.caseInsensitive) === key) ?? null
+      this.list.find((t) => {
+        const own = t.identity ?? t.path;
+        return own !== null && pathKey(own, this.caseInsensitive) === key;
+      }) ?? null
     );
   }
 

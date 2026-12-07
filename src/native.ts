@@ -35,6 +35,10 @@ export async function writeFile(path: string, bytes: Uint8Array): Promise<void> 
   await invoke("write_file", { path, contents: Array.from(bytes) });
 }
 
+export function canonicalPath(path: string): Promise<string> {
+  return invoke<string>("canonical_path", { path });
+}
+
 export function fileSize(path: string): Promise<number> {
   return invoke<number>("file_size", { path });
 }
