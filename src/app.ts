@@ -46,6 +46,8 @@ export interface Tab {
   path: string | null;
   /** The Untitled number (1 for "Untitled"); set exactly when `path` is null. */
   untitled?: number;
+  /** The file's resolved path, for spotting another spelling of it (null: Untitled). */
+  identity: string | null;
   doc: OpenDocument;
   /** The tab's editor state; while the tab is shown, the view's state is newer. */
   state: EditorState;
@@ -521,7 +523,7 @@ export class App {
 
   /** A tab with no file yet; its first save asks for a path. */
   private newUntitled(): void {
-    const tab = this.newTab(null, OpenDocument.untitled(), null);
+    const tab = this.newTab(null, OpenDocument.untitled(), null, null);
     tab.untitled = this.workspace.nextUntitled();
     this.workspace.add(tab);
     this.sync();
@@ -688,7 +690,9 @@ export class App {
       // Cancelled, or the tab was closed while the dialog was open.
       if (picked === null || !this.isOpen(tab)) return false;
       const path = withMarkdownExtension(picked);
-      if (this.workspace.find(path)) {
+      const identity = await this.identityOf(path);
+      if (!this.isOpen(tab)) return false;
+      if (this.workspace.find(identity)) {
         this.ui.status(`${baseName(path)} is open in another tab.`);
         return false;
       }
@@ -706,6 +710,7 @@ export class App {
       if (!this.isOpen(tab)) return false;
       await tab.doc.saveAs(path, (target, bytes) => this.host.writeFile(target, bytes));
       tab.path = path;
+      tab.identity = identity;
       tab.untitled = undefined;
       this.updateTab(tab, (s) => setDocPath(s, path));
       this.updateTab(tab, frontmatterSaved);
@@ -905,11 +910,15 @@ export class App {
     if (paths.length === 0) return;
     const errors: string[] = [];
     for (const path of paths) {
-      const open = this.workspace.find(path);
+      const identity = await this.identityOf(path);
+      const open = this.workspace.find(identity);
       if (open) {
         this.workspace.activate(open.id);
         continue;
       }
+      // Stamp first: a write landing between the two then reads as a change
+      // on the next check, instead of being taken for the text we hold.
+      const stamp = await this.host.fileStamp(path).catch(() => null);
       let bytes: Uint8Array;
       try {
         bytes = await this.host.readFile(path);
@@ -922,17 +931,22 @@ export class App {
         errors.push(`${baseName(path)}: ${doc.error}`);
         continue;
       }
-      const stamp = await this.host.fileStamp(path).catch(() => null);
-      this.workspace.add(this.newTab(path, doc, stamp));
+      this.workspace.add(this.newTab(path, doc, stamp, identity));
     }
     this.ui.status(errors.join(" "));
     this.sync();
   }
 
-  private newTab(path: string | null, doc: OpenDocument, stamp: Stamp | null): Tab {
+  /** The resolved path that identifies a file; the path as given when it cannot be resolved. */
+  private identityOf(path: string): Promise<string> {
+    return this.host.canonicalPath(path).catch(() => path);
+  }
+
+  private newTab(path: string | null, doc: OpenDocument, stamp: Stamp | null, identity: string | null): Tab {
     const tab = {
       id: this.nextId++,
       path,
+      identity,
       doc,
       stamp,
       dismissed: null,

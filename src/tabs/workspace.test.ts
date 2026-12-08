@@ -69,6 +69,12 @@ describe("Workspace", () => {
     s.add(t(1, "/n/a.md"));
     expect(s.find("/n/A.md")).toBeNull();
   });
+  it("find matches a tab's identity, not just its path", () => {
+    const w = new Workspace<TabInfo>(false);
+    w.add({ id: 1, path: "/link/a.md", identity: "/real/a.md" });
+    expect(w.find("/real/a.md")?.id).toBe(1);
+    expect(w.find("/link/a.md")).toBeNull();
+  });
   it("label disambiguates equal base names", () => {
     const w = new Workspace<TabInfo>(false);
     w.add(t(1, "/x/a/notes.md"));

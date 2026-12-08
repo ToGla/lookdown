@@ -44,6 +44,7 @@ pub fn run() {
             files::write_file,
             files::file_size,
             files::file_stamp,
+            files::canonical_path,
             files::create_file,
             bundle::list_dir,
             bundle::watch_bundle,
